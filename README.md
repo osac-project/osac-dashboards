@@ -10,9 +10,9 @@ https://osac-project.github.io/osac-dashboards/.
 
 ## Dashboards
 
-- **OSAC PR Dashboard:** `/pr-dashboard/`
-- **Storage WG PR Dashboard:** `/storage-pr-dashboard/`
-- **Connectivity & Fabric WG PR Dashboard:** `/connectivity-pr-dashboard/`
+- **OSAC PR Dashboard:** https://osac-project.github.io/osac-dashboards/pr-dashboard/
+- **Storage WG PR Dashboard:** https://osac-project.github.io/osac-dashboards/storage-pr-dashboard/
+- **Connectivity & Fabric WG PR Dashboard:** https://osac-project.github.io/osac-dashboards/connectivity-pr-dashboard/
 
 ## Local verification
 
