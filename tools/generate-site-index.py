@@ -282,13 +282,6 @@ def main() -> int:
 
     presentations: list[tuple[str, str, str]] = []
     for md in sorted(glob.glob(os.path.join(args.presentations_dir, "*.md"))):
-        try:
-            fm = parse_frontmatter(md)
-        except ValueError as error:
-            print(f"error: {md} {error}", file=sys.stderr)
-            return 1
-        if fm.get("marp") != "true":
-            continue
         slug = os.path.splitext(os.path.basename(md))[0]
         if slug.lower() == "index":
             print(
@@ -296,6 +289,13 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
+        try:
+            fm = parse_frontmatter(md)
+        except ValueError as error:
+            print(f"error: {md} {error}", file=sys.stderr)
+            return 1
+        if fm.get("marp") != "true":
+            continue
         missing = [k for k in ("title", "description") if not fm.get(k)]
         if missing:
             print(

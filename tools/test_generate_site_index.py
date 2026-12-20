@@ -75,21 +75,22 @@ class GenerateSiteIndexTests(unittest.TestCase):
             self.assertIn("Use &lt;care&gt; always", sub_content)
 
     def test_rejects_reserved_index_presentation_basename(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = Path(tmpdir)
-            presentations_dir = tmp / "presentations"
-            presentations_dir.mkdir()
-            (presentations_dir / "index.md").write_text(
-                "---\nmarp: true\ntitle: Colliding\ndescription: Collides with landing page\n---\n",
-                encoding="utf-8",
-            )
-            output_path = tmp / "index.html"
+        for body in (
+            "---\nmarp: true\ntitle: Colliding\ndescription: Collides with landing page\n---\n",
+            "# Ordinary Markdown without frontmatter\n",
+        ):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                presentations_dir = tmp / "presentations"
+                presentations_dir.mkdir()
+                (presentations_dir / "index.md").write_text(body, encoding="utf-8")
+                output_path = tmp / "index.html"
 
-            result = self.run_generator(presentations_dir, output_path)
+                result = self.run_generator(presentations_dir, output_path)
 
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("reserved basename 'index'", result.stderr)
-            self.assertFalse(output_path.exists())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reserved basename 'index'", result.stderr)
+                self.assertFalse(output_path.exists())
 
     def test_rejects_marp_presentations_without_required_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:
