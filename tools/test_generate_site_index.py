@@ -11,9 +11,17 @@ GENERATOR = Path(__file__).resolve().parent / "generate-site-index.py"
 
 
 class GenerateSiteIndexTests(unittest.TestCase):
-    def run_generator(self, presentations_dir: Path, output_path: Path):
+    def run_generator(
+        self,
+        presentations_dir: Path,
+        output_path: Path,
+        presentations_index: Path | None = None,
+    ):
+        cmd = [sys.executable, str(GENERATOR), str(presentations_dir), str(output_path)]
+        if presentations_index is not None:
+            cmd.extend(["--presentations-index", str(presentations_index)])
         return subprocess.run(
-            [sys.executable, str(GENERATOR), str(presentations_dir), str(output_path)],
+            cmd,
             capture_output=True,
             text=True,
             check=False,
@@ -25,16 +33,23 @@ class GenerateSiteIndexTests(unittest.TestCase):
             presentations_dir = tmp / "presentations"
             presentations_dir.mkdir()
             (presentations_dir / "valid.md").write_text(
-                "---\nmarp: true\ntitle: 'A & B'\ndescription: 'Use <care>'\n---\n",
+                "---\nmarp: true # slides\ntitle: 'A & B'\ndescription: >-\n  Use <care>\n  always\n---\n",
                 encoding="utf-8",
             )
             (presentations_dir / "ignored.md").write_text(
                 "---\nmarp: false\ntitle: Ignored\ndescription: Ignored\n---\n",
                 encoding="utf-8",
             )
+            (presentations_dir / "empty-fm.md").write_text(
+                "---\n---\nNotes\n",
+                encoding="utf-8",
+            )
             output_path = tmp / "index.html"
+            presentations_index = tmp / "presentations_out" / "index.html"
 
-            result = self.run_generator(presentations_dir, output_path)
+            result = self.run_generator(
+                presentations_dir, output_path, presentations_index=presentations_index
+            )
 
             self.assertEqual(result.returncode, 0, result.stderr)
             content = output_path.read_text(encoding="utf-8")
@@ -43,8 +58,15 @@ class GenerateSiteIndexTests(unittest.TestCase):
             self.assertIn('id="tools-cards"', content)
             self.assertIn('href="presentations/valid.html"', content)
             self.assertIn("A &amp; B", content)
-            self.assertIn("Use &lt;care&gt;", content)
+            self.assertIn("Use &lt;care&gt; always", content)
             self.assertNotIn("presentations/ignored.html", content)
+            self.assertNotIn("presentations/empty-fm.html", content)
+
+            sub_content = presentations_index.read_text(encoding="utf-8")
+            self.assertIn("<title>OSAC Presentations</title>", sub_content)
+            self.assertIn('href="../"', sub_content)
+            self.assertIn('href="valid.html"', sub_content)
+            self.assertIn("Use &lt;care&gt; always", sub_content)
 
     def test_rejects_marp_presentations_without_required_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:

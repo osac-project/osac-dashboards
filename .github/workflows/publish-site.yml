@@ -76,12 +76,13 @@ jobs:
             --output presentations/
 
       - name: Generate site index
-        run: python3 tools/generate-site-index.py presentations index.html
+        run: |
+          mkdir -p _site/presentations
+          python3 tools/generate-site-index.py presentations _site/index.html \
+            --presentations-index _site/presentations/index.html
 
       - name: Assemble site
         run: |
-          mkdir -p _site/presentations
-          cp index.html _site/
           cp presentations/*.html _site/presentations/
           if [ -d presentations/assets ]; then
             cp -R presentations/assets _site/presentations/

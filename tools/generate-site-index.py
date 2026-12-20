@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate index.html for the OSAC Dashboards GitHub Pages site."""
+"""Generate index.html (and optional presentations/index.html) for OSAC Dashboards."""
 
 import argparse
 import glob
@@ -8,24 +8,156 @@ import os
 import re
 import sys
 
+PAGE_STYLES = """\
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Red Hat Text', sans-serif;
+      background: #f2f2f2;
+      color: #151515;
+      min-height: 100vh;
+    }
+    header {
+      background: #151515;
+      border-top: 4px solid #ee0000;
+      padding: 32px 40px;
+    }
+    header h1 {
+      font-family: 'Red Hat Display', sans-serif;
+      color: #fff;
+      font-size: 1.8em;
+      font-weight: 700;
+    }
+    header p {
+      color: #a0a0a0;
+      margin-top: 6px;
+      font-size: 0.95em;
+    }
+    header a {
+      color: #ff6b6b;
+      text-decoration: none;
+    }
+    header a:hover {
+      text-decoration: underline;
+    }
+    .cards {
+      max-width: 900px;
+      margin: 40px auto;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 28px 24px;
+      text-decoration: none;
+      color: inherit;
+      border: 1px solid #e0e0e0;
+      transition: box-shadow 0.15s, border-color 0.15s;
+    }
+    .card:hover {
+      border-color: #ee0000;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    }
+    .card h2 {
+      font-family: 'Red Hat Display', sans-serif;
+      font-size: 1.2em;
+      margin-bottom: 8px;
+      color: #ee0000;
+    }
+    .card p {
+      font-size: 0.9em;
+      color: #4d4d4d;
+      line-height: 1.5;
+    }
+    .section-title {
+      max-width: 900px;
+      margin: 40px auto 12px;
+      padding: 0 24px;
+      font-family: 'Red Hat Display', sans-serif;
+      font-size: 0.85em;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: #707070;
+    }"""
+
+
+def _parse_scalar(raw: str) -> str:
+    value = raw.strip()
+    if not value:
+        return ""
+    if value[0] in ('"', "'"):
+        quote = value[0]
+        i = 1
+        out: list[str] = []
+        while i < len(value):
+            ch = value[i]
+            if quote == "'" and ch == "'" and i + 1 < len(value) and value[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            if quote == '"' and ch == "\\" and i + 1 < len(value):
+                out.append(value[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                return "".join(out)
+            out.append(ch)
+            i += 1
+        return value[1:]
+    value = re.sub(r"\s+#.*$", "", value)
+    return value.strip()
+
 
 def parse_frontmatter(path: str) -> dict[str, str]:
     """Extract key-value pairs from a YAML frontmatter block (``---`` delimited)."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    block = re.match(r"^---\s*\n(.*?)\n---", text, re.DOTALL)
-    if not block:
-        if text.startswith("---"):
-            raise ValueError("has an unclosed frontmatter block")
+    if not re.match(r"^---[ \t]*(?:\r?\n|$)", text):
         return {}
+    block = re.match(r"^---[ \t]*\r?\n(?:(.*?)\r?\n)?---[ \t]*(?:\r?\n|$)", text, re.DOTALL)
+    if not block:
+        raise ValueError("has an unclosed frontmatter block")
+    body = block.group(1) or ""
     fields: dict[str, str] = {}
-    for line in block.group(1).splitlines():
-        kv = re.match(r"^(\w[\w-]*):\s*(.+)$", line)
-        if kv:
-            value = kv.group(2).strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
-                value = value[1:-1]
-            fields[kv.group(1)] = value
+    lines = body.splitlines()
+    i = 0
+    while i < len(lines):
+        kv = re.match(r"^(\w[\w-]*):[ \t]*(.*)$", lines[i])
+        if not kv:
+            i += 1
+            continue
+        key = kv.group(1)
+        raw_val = kv.group(2).strip()
+        block_indicator = re.match(r"^([>|])([+-]?)(?:\s+#.*)?$", raw_val)
+        if block_indicator:
+            style = block_indicator.group(1)
+            i += 1
+            block_lines: list[str] = []
+            indent: int | None = None
+            while i < len(lines):
+                line = lines[i]
+                if not line.strip():
+                    block_lines.append("")
+                    i += 1
+                    continue
+                leading = len(line) - len(line.lstrip(" "))
+                if leading == 0:
+                    break
+                if indent is None:
+                    indent = leading
+                block_lines.append(line[min(leading, indent) :])
+                i += 1
+            while block_lines and block_lines[-1] == "":
+                block_lines.pop()
+            if style == ">":
+                fields[key] = " ".join(part.strip() for part in block_lines if part.strip())
+            else:
+                fields[key] = "\n".join(block_lines)
+            continue
+        fields[key] = _parse_scalar(raw_val)
+        i += 1
     return fields
 
 
@@ -38,8 +170,11 @@ def card_html(href: str, title: str, description: str) -> str:
     )
 
 
-def build_index_html(presentation_cards: list[str]) -> str:
-    cards_markup = "".join(f"\n{c}" for c in presentation_cards)
+def build_index_html(presentations: list[tuple[str, str, str]]) -> str:
+    cards_markup = "".join(
+        f"\n{card_html(f'presentations/{slug}.html', title, desc)}"
+        for slug, title, desc in presentations
+    )
     return f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -49,71 +184,7 @@ def build_index_html(presentation_cards: list[str]) -> str:
   <title>OSAC Dashboards</title>
   <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;700&family=Red+Hat+Text:wght@400;500&display=swap" rel="stylesheet">
   <style>
-    * {{ margin: 0; padding: 0; box-sizing: border-box; }}
-    body {{
-      font-family: 'Red Hat Text', sans-serif;
-      background: #f2f2f2;
-      color: #151515;
-      min-height: 100vh;
-    }}
-    header {{
-      background: #151515;
-      border-top: 4px solid #ee0000;
-      padding: 32px 40px;
-    }}
-    header h1 {{
-      font-family: 'Red Hat Display', sans-serif;
-      color: #fff;
-      font-size: 1.8em;
-      font-weight: 700;
-    }}
-    header p {{
-      color: #a0a0a0;
-      margin-top: 6px;
-      font-size: 0.95em;
-    }}
-    .cards {{
-      max-width: 900px;
-      margin: 40px auto;
-      padding: 0 24px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 20px;
-    }}
-    .card {{
-      background: #fff;
-      border-radius: 8px;
-      padding: 28px 24px;
-      text-decoration: none;
-      color: inherit;
-      border: 1px solid #e0e0e0;
-      transition: box-shadow 0.15s, border-color 0.15s;
-    }}
-    .card:hover {{
-      border-color: #ee0000;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-    }}
-    .card h2 {{
-      font-family: 'Red Hat Display', sans-serif;
-      font-size: 1.2em;
-      margin-bottom: 8px;
-      color: #ee0000;
-    }}
-    .card p {{
-      font-size: 0.9em;
-      color: #4d4d4d;
-      line-height: 1.5;
-    }}
-    .section-title {{
-      max-width: 900px;
-      margin: 40px auto 12px;
-      padding: 0 24px;
-      font-family: 'Red Hat Display', sans-serif;
-      font-size: 0.85em;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      color: #707070;
-    }}
+{PAGE_STYLES}
   </style>
 </head>
 <body>
@@ -165,15 +236,50 @@ def build_index_html(presentation_cards: list[str]) -> str:
 """
 
 
+def build_presentations_index_html(presentations: list[tuple[str, str, str]]) -> str:
+    cards_markup = "".join(
+        f"\n{card_html(f'{slug}.html', title, desc)}"
+        for slug, title, desc in presentations
+    )
+    return f"""\
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OSAC Presentations</title>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;700&family=Red+Hat+Text:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+{PAGE_STYLES}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OSAC Presentations</h1>
+    <p><a href="../">&larr; Back to OSAC Dashboards</a></p>
+  </header>
+
+  <div class="section-title">Presentations</div>
+  <div class="cards">{cards_markup}
+  </div>
+</body>
+</html>
+"""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Generate index.html for the OSAC Dashboards GitHub Pages site."
     )
     parser.add_argument("presentations_dir", nargs="?", default="presentations")
     parser.add_argument("output_path", nargs="?", default="index.html")
+    parser.add_argument(
+        "--presentations-index",
+        help="Optional output path for the presentations/index.html landing page",
+    )
     args = parser.parse_args()
 
-    cards: list[str] = []
+    presentations: list[tuple[str, str, str]] = []
     for md in sorted(glob.glob(os.path.join(args.presentations_dir, "*.md"))):
         try:
             fm = parse_frontmatter(md)
@@ -190,14 +296,20 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        cards.append(card_html(f"presentations/{slug}.html", fm["title"], fm["description"]))
+        presentations.append((slug, fm["title"], fm["description"]))
 
-    if not cards:
+    if not presentations:
         print("warning: no presentations found", file=sys.stderr)
 
     with open(args.output_path, "w", encoding="utf-8") as f:
-        f.write(build_index_html(cards))
-    print(f"wrote {args.output_path} with {len(cards)} presentation(s)")
+        f.write(build_index_html(presentations))
+    if args.presentations_index:
+        parent = os.path.dirname(args.presentations_index)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(args.presentations_index, "w", encoding="utf-8") as f:
+            f.write(build_presentations_index_html(presentations))
+    print(f"wrote {args.output_path} with {len(presentations)} presentation(s)")
     return 0
 
 

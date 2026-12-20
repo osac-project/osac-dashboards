@@ -107,8 +107,15 @@ relative_ago() {
         then_s=$(date -d "$ts" +%s 2>/dev/null || echo 0)
     else
         local compact
-        compact=$(printf '%s' "$ts" | sed -E 's/\.[0-9]+//; s/[Zz]$//; s/[+-][0-9]{2}:[0-9]{2}$//')
-        then_s=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$compact" +%s 2>/dev/null || echo 0)
+        compact=$(printf '%s' "$ts" | sed -E 's/\.[0-9]+//')
+        if [[ "$compact" =~ [Zz]$ ]]; then
+            then_s=$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%S" "${compact%[Zz]}" +%s 2>/dev/null || echo 0)
+        elif [[ "$compact" =~ [+-][0-9]{2}:[0-9]{2}$ ]]; then
+            local bsd_tz="${compact%:*}${compact##*:}"
+            then_s=$(date -j -f "%Y-%m-%dT%H:%M:%S%z" "$bsd_tz" +%s 2>/dev/null || echo 0)
+        else
+            then_s=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$compact" +%s 2>/dev/null || echo 0)
+        fi
     fi
     if (( then_s == 0 )); then
         echo "?"
@@ -140,11 +147,16 @@ days_between() {
 gh_unresolved_threads() {
     local repo="$1" number="$2"
     local owner="${repo%%/*}" name="${repo##*/}"
-    gh api graphql \
-        -f query='query($o:String!,$n:String!,$pr:Int!){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100){nodes{isResolved}}}}}' \
+    local count
+    if ! count=$(gh api graphql --paginate \
+        -f query='query($o:String!,$n:String!,$pr:Int!,$endCursor:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}nodes{isResolved}}}}}' \
         -f o="$owner" -f n="$name" -F pr="$number" \
         --jq '[.data.repository.pullRequest.reviewThreads.nodes[]|select(.isResolved==false)]|length' \
-        2>/dev/null || echo "?"
+        2>/dev/null | jq -s 'add // 0' 2>/dev/null); then
+        echo "?"
+        return
+    fi
+    echo "${count:-?}"
 }
 
 section_header() {
@@ -254,11 +266,16 @@ if $HAS_JIRA; then
         printf "  ${DIM}%-18s %-12s %-18s %-12s %s${NC}\n" \
             "──────────────────" "────────────" "──────────────────" "────────────" "──────────────────────────────"
 
-        echo "$TASKS" | jq -r '
+        echo "$TASKS" | jq -c '
             def status_order: {"In Progress":0,"Code Review":1,"Review":2,"To Do":3,"Backlog":4,"New":5,"Release Pending":6,"Closed":7}[.] // 8;
-            sort_by(.status | status_order) | .[] | [.key,.issuetype,.status,.priority,.summary] | @tsv
+            sort_by(.status | status_order) | .[]
         ' | \
-        while IFS=$'\t' read -r key type status priority summary; do
+        while IFS= read -r row; do
+            key=$(echo "$row" | jq -r '.key // ""')
+            type=$(echo "$row" | jq -r '.issuetype // ""')
+            status=$(echo "$row" | jq -r '.status // ""')
+            priority=$(echo "$row" | jq -r '.priority // ""')
+            summary=$(echo "$row" | jq -r '.summary // ""')
             summary_short="${summary:0:40}"
             if [ "${#summary}" -gt 40 ]; then summary_short="${summary_short}…"; fi
 
@@ -280,17 +297,19 @@ if $HAS_JIRA; then
 
         while IFS= read -r tkey; do
             (
-                gh api graphql \
-                    -f query='query($q:String!){search(query:$q,type:ISSUE,first:5){nodes{...on PullRequest{number title body state reviewDecision repository{name}url}}}}' \
+                gh api graphql --paginate \
+                    -f query='query($q:String!,$endCursor:String){search(query:$q,type:ISSUE,first:50,after:$endCursor){pageInfo{hasNextPage endCursor}nodes{...on PullRequest{number title body state reviewDecision repository{name}url}}}}' \
                     -f q="${tkey} org:${GH_ORG} is:pr" \
                     --jq '[.data.search.nodes[] | select(.title != null)]' \
-                    2>/dev/null || echo '[]'
+                    2>/dev/null | jq -s 'add // []' 2>/dev/null || echo '[]'
             ) > "$TMP_DIR/ticket_prs/${tkey}.json" &
         done < <(echo "$TASKS" | jq -r '.[].key')
         wait || true
 
         > "$TMP_DIR/status_suggestions.txt"
-        while IFS=$'\t' read -r tkey tstatus; do
+        while IFS= read -r row; do
+            tkey=$(echo "$row" | jq -r '.key // ""')
+            tstatus=$(echo "$row" | jq -r '.status // ""')
             pr_file="$TMP_DIR/ticket_prs/${tkey}.json"
             [ -s "$pr_file" ] || continue
 
@@ -341,7 +360,7 @@ if $HAS_JIRA; then
             if [ -n "$suggestion" ]; then
                 echo "${tkey}|${suggestion}" >> "$TMP_DIR/status_suggestions.txt"
             fi
-        done < <(echo "$TASKS" | jq -r '.[] | "\(.key)\t\(.status)"')
+        done < <(echo "$TASKS" | jq -c '.[]')
 
         if [ -s "$TMP_DIR/status_suggestions.txt" ]; then
             echo ""
@@ -367,12 +386,26 @@ section_header "🔀" "$POSSESSIVE Open PRs"
 
 mkdir -p "$TMP_DIR/my_prs" "$TMP_DIR/my_merged" "$TMP_DIR/threads"
 
+PR_LIST_LIMIT=500
 CUTOFF_24H=$(date -u -v-24H '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -d '24 hours ago' '+%Y-%m-%dT%H:%M:%SZ')
+
+warn_if_pr_list_truncated() {
+    local label="$1"
+    shift
+    local f count
+    for f in "$@"; do
+        count=$(jq 'if type == "array" then length else 0 end' "$f" 2>/dev/null || echo 0)
+        if (( count >= PR_LIST_LIMIT )); then
+            print_warn "${label}: reached ${PR_LIST_LIMIT}-PR fetch limit for a repository; results may be truncated."
+            return
+        fi
+    done
+}
 
 for i in "${!GH_REPOS[@]}"; do
     repo="${GH_REPOS[$i]}"
     (
-        gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state open \
+        gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state open --limit "$PR_LIST_LIMIT" \
             --json number,title,url,labels,reviewDecision,reviewRequests,createdAt,isDraft 2>/dev/null \
         | jq --arg repo "$repo" \
             '[.[]|{
@@ -389,7 +422,8 @@ for i in "${!GH_REPOS[@]}"; do
         || echo '[]'
     ) > "$TMP_DIR/my_prs/gh_$i.json" 2>/dev/null &
     (
-        gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state merged --limit 50 \
+        gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state merged \
+            --search "merged:>$CUTOFF_24H" --limit "$PR_LIST_LIMIT" \
             --json number,title,url,mergedAt,labels 2>/dev/null \
         | jq --arg repo "$repo" --arg cutoff "$CUTOFF_24H" \
             '[.[] | select(.mergedAt != null and .mergedAt > $cutoff) | {
@@ -412,6 +446,7 @@ merged_files=("$TMP_DIR"/my_merged/*.json)
 shopt -u nullglob
 
 if [ ${#pr_files[@]} -gt 0 ]; then
+    warn_if_pr_list_truncated "Open PRs" "${pr_files[@]}"
     MY_PRS=$(jq -s 'map(select(. != null and type == "array")) | add // []' "${pr_files[@]}")
 else
     MY_PRS='[]'
@@ -419,6 +454,7 @@ fi
 MY_PR_COUNT=$(echo "$MY_PRS" | jq 'length')
 
 if [ ${#merged_files[@]} -gt 0 ]; then
+    warn_if_pr_list_truncated "Merged PRs" "${merged_files[@]}"
     MY_MERGED=$(jq -s 'map(select(. != null and type == "array")) | add // []' "${merged_files[@]}")
 else
     MY_MERGED='[]'
@@ -527,7 +563,7 @@ mkdir -p "$TMP_DIR/reviews"
 for i in "${!GH_REPOS[@]}"; do
     repo="${GH_REPOS[$i]}"
     (
-        gh pr list --repo "$repo" --search "review-requested:$GH_REVIEW_FILTER" \
+        gh pr list --repo "$repo" --search "review-requested:$GH_REVIEW_FILTER" --limit "$PR_LIST_LIMIT" \
             --json number,title,author,url,createdAt,labels 2>/dev/null \
         | jq --arg repo "$repo" \
             '[.[] |
@@ -553,6 +589,7 @@ review_files=("$TMP_DIR"/reviews/*.json)
 shopt -u nullglob
 
 if [ ${#review_files[@]} -gt 0 ]; then
+    warn_if_pr_list_truncated "Review requests" "${review_files[@]}"
     REVIEWS=$(jq -s 'map(select(. != null and type == "array")) | add // []' "${review_files[@]}")
 else
     REVIEWS='[]'
@@ -610,7 +647,7 @@ mkdir -p "$TMP_DIR/all_prs"
 for i in "${!GH_REPOS[@]}"; do
     repo="${GH_REPOS[$i]}"
     (
-        gh pr list --repo "$repo" --state open \
+        gh pr list --repo "$repo" --state open --limit "$PR_LIST_LIMIT" \
             --json number,title,author,url,createdAt,labels 2>/dev/null \
         | jq --arg repo "$repo" \
             '[.[]|{number, title, author: ((.author // {}).login // ""), url, repo: $repo, created_at: .createdAt, labels: [.labels[].name]}]' \
@@ -624,6 +661,7 @@ shopt -s nullglob
 all_pr_files=("$TMP_DIR"/all_prs/*.json)
 shopt -u nullglob
 if [ ${#all_pr_files[@]} -gt 0 ]; then
+    warn_if_pr_list_truncated "All open PRs" "${all_pr_files[@]}"
     ALL_PRS=$(jq -s 'map(select(. != null and type == "array")) | add // []' "${all_pr_files[@]}")
 else
     ALL_PRS='[]'

@@ -19,7 +19,7 @@ EOF
 cat > "$test_dir/jira" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1 $2" != 'issue list' ]; then exit 1; fi
-echo '[{"key":"OSAC-1234","fields":{"summary":"Dashboard test task","status":{"name":"In Progress"},"priority":{"name":"High"},"issueType":{"name":"Task"}}}]'
+echo '[{"key":"OSAC-1234","fields":{"summary":"Dashboard test task","status":{"name":"In Progress"},"priority":{"name":"High"},"issueType":{"name":"Task"}}},{"key":"OSAC-1235","fields":{"summary":"Missing priority summary","status":{"name":"To Do"},"priority":null,"issueType":{"name":"Task"}}}]'
 EOF
 
 cat > "$test_dir/curl" <<'EOF'
@@ -59,6 +59,12 @@ run_dashboard available
 assert_output 'Test sprint'
 assert_output 'Sprint timeline'
 assert_output 'OSAC-1234'
+assert_output 'OSAC-1235'
+assert_output 'Missing priority summary'
+if ! grep -Eq 'OSAC-1235[[:space:]]+Task[[:space:]]+⬜ To Do[[:space:]]{10,}Missing priority summary' "$test_dir/output"; then
+    echo 'Dashboard shifted columns when Jira priority was empty' >&2
+    exit 1
+fi
 assert_output 'External Contributor PRs'
 
 echo 'my-dashboard smoke tests passed'

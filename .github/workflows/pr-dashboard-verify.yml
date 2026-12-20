@@ -84,7 +84,8 @@ jobs:
 
       - name: Validate publication inputs
         run: |
-          python3 tools/generate-site-index.py presentations "$RUNNER_TEMP/index.html"
+          python3 tools/generate-site-index.py presentations "$RUNNER_TEMP/index.html" \
+            --presentations-index "$RUNNER_TEMP/presentations/index.html"
           (
             cd tools/pr-notify
             python3 generate_manifest.py --output "$RUNNER_TEMP/dashboards.json"
