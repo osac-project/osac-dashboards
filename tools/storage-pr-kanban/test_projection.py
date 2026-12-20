@@ -374,19 +374,21 @@ class ProjectionTest(unittest.TestCase):
         self.assertIsNone(self.project(pr))
 
     def test_codeowners_terminal_wildcard_matches_only_direct_children(self):
-        text = "**/* @example-storage/all\ndocs/* @example-storage/docs\n/recursive/ @example-storage/recursive\n"
+        text = "**/* @example-storage/all\ndocs/* @example-storage/docs\ndocs/build**/* @example-storage/build\n/recursive/ @example-storage/recursive\n"
         files = [
             {"filename": "driver/main.py", "status": "modified"},
             {"filename": "docs/guide.md", "status": "modified"},
             {"filename": "docs/build-app/troubleshooting.md", "status": "modified"},
+            {"filename": "docs/build-app/deep/nested.md", "status": "modified"},
             {"filename": "recursive/nested/file.py", "status": "modified"},
         ]
-        card = self.project(pull(changed_files=4), evidence(
+        card = self.project(pull(changed_files=5), evidence(
             codeowners={"text": text, "path": "CODEOWNERS", "sha": BASE}, files=files))
         groups = {g["any_of"][0]: g["paths"] for g in card["owner_groups"]["value"]}
         self.assertEqual(groups, {
-            "@example-storage/all": ["driver/main.py", "docs/build-app/troubleshooting.md"],
+            "@example-storage/all": ["driver/main.py", "docs/build-app/deep/nested.md"],
             "@example-storage/docs": ["docs/guide.md"],
+            "@example-storage/build": ["docs/build-app/troubleshooting.md"],
             "@example-storage/recursive": ["recursive/nested/file.py"],
         })
 

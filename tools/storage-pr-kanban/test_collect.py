@@ -90,6 +90,9 @@ class CollectionTest(unittest.TestCase):
         self.client.closed = [pull(703, state="closed", merged_at=AT), pull(704, state="closed", merged_at="2026-12-01T00:00:00Z"), pull(705, state="closed", merged_at=None)]
         result = self.snapshot()
         self.assertEqual([card["number"] for card in result["cards"]], [701, 703])
+        merged_card = next(card for card in result["cards"] if card["number"] == 703)
+        self.assertEqual(merged_card["review_requests"]["status"], "unavailable")
+        self.assertIsNone(merged_card["review_requests"]["value"])
         self.assertEqual(result["recent_merges"]["since"], "2026-12-10T14:00:00Z")
         self.assertEqual(result["recent_merges"]["until"], AT)
         states = [parse_qs(urlsplit(endpoint).query).get("state") for endpoint, _ in self.client.calls if urlsplit(endpoint).path.endswith("/pulls")]

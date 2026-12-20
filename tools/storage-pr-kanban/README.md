@@ -142,8 +142,9 @@ gate still applies. An empty or invalid scope never silently widens collection.
 
 Repository visibility probes (initial and final `GET /repos/<owner>/<repo>`) and
 open-PR `requested_reviewers` reads are strictly anonymous and never use
-credentials, ensuring exported team requests are anonymously corroborated while
-staying well within the 60 req/hr anonymous budget. Once a repository is proven
+credentials, ensuring exported team requests are anonymously corroborated
+(subject to the shared 60 req/hr anonymous budget; merged PRs skip
+`requested_reviewers` and leave `review_requests` unavailable). Once a repository is proven
 public, PR lists, PR details, changed paths, reviews, policy, base CODEOWNERS,
 and GraphQL queries use `GH_TOKEN` (`GITHUB_TOKEN` in GitHub Actions, falling
 back to `gh api` when no env token is set). GraphQL identities are withheld

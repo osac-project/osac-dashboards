@@ -237,8 +237,9 @@ def owner_groups(repo, pr, evidence, policy):
     def codeowners_match(pattern, matcher, path):
         if not matcher.match_file(path):
             return False
-        # In GitHub CODEOWNERS, trailing /* (not /** or **/*) matches only direct children.
-        if pattern.endswith("/*") and not pattern.endswith(("/**", "**/*")) and "/" in path:
+        # In GitHub CODEOWNERS, trailing /* (not /** or standalone **/*) matches only direct children.
+        is_recursive_star = pattern.endswith("/**") or pattern == "**/*" or pattern.endswith("/**/*")
+        if pattern.endswith("/*") and not is_recursive_star and "/" in path:
             if matcher.match_file(path.rsplit("/", 1)[0]):
                 return False
         return True

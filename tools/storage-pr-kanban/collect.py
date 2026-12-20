@@ -152,7 +152,7 @@ def collect_snapshot(client, scope, since, until, *, clock=lambda: datetime.now(
             if pr.get("state") == "open":
                 proof["requests"], proof["requests_at"] = attempt(lambda: client.get(f"{prefix}/pulls/{number}/requested_reviewers", public=True), clock)
             else:
-                proof["requests"], proof["requests_at"] = {"users": [], "teams": []}, pr_at
+                proof["requests"], proof["requests_at"] = None, None
             proof["public_reviews"], proof["reviews_at"] = attempt(lambda: client.paginate(f"{prefix}/pulls/{number}/reviews"), clock)
             files, proof["owners_at"] = attempt(lambda: collect_files(client, f"{prefix}/pulls/{number}", pr), clock)
             proof["files"], proof["files_revision"] = files if files is not None else (None, None)
