@@ -13,6 +13,7 @@ https://osac-project.github.io/osac-dashboards/.
 - **OSAC PR Dashboard:** https://osac-project.github.io/osac-dashboards/pr-dashboard/
 - **Storage WG PR Dashboard:** https://osac-project.github.io/osac-dashboards/storage-pr-dashboard/
 - **Connectivity & Fabric WG PR Dashboard:** https://osac-project.github.io/osac-dashboards/connectivity-pr-dashboard/
+- **Storage PR Kanban (pilot):** https://osac-project.github.io/osac-dashboards/storage-pr-kanban/
 
 ## Local verification
 
