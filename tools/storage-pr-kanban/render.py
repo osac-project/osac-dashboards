@@ -166,8 +166,15 @@ def render_snapshot(snapshot, *, allow_fixture=False):
         raise ValueError("Pilot template lacks the snapshot boundary")
     script = FILTER_SCRIPT.read_text()
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    style_start = template.find("<style>")
+    style_end = template.find("</style>", style_start)
+    if style_start == -1 or style_end == -1:
+        raise ValueError("Pilot template lacks the inline stylesheet")
+    style_digest = base64.b64encode(hashlib.sha256(template[style_start + len("<style>"):style_end].encode()).digest()).decode()
     page = before + separator + '\n' + content + '\n' + end + after
-    if '<!-- FILTER SCRIPT -->' not in page or "default-src 'none';" not in page:
+    if ('<!-- FILTER SCRIPT -->' not in page or "default-src 'none';" not in page
+            or f"style-src 'sha256-{style_digest}';" not in page
+            or "'unsafe-inline'" in page or "'unsafe-eval'" in page):
         raise ValueError("Pilot template lacks the script or CSP boundary")
     return page.replace("default-src 'none';", f"default-src 'none'; script-src 'sha256-{digest}';", 1).replace('<!-- FILTER SCRIPT -->', '<script>' + script + '</script>', 1)
 

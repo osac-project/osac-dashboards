@@ -101,7 +101,7 @@ unavailable. It uses the PR's observed base SHA and GitHub's file precedence:
 Directory responses allow checking the next file location; malformed or
 undecodable higher-precedence content makes ownership unavailable instead.
 
-The files endpoint has no immutable revision parameter. Anonymous PR detail
+The files endpoint has no immutable revision parameter. PR detail
 rechecks before and after file pagination must match the card's PR number,
 head SHA, base SHA/ref and changed-file count. A mismatch or unavailable recheck
 withholds owner evidence while preserving other verified observations. These
@@ -159,12 +159,15 @@ publishing credential's GraphQL access has not been live-qualified.
 
 ## Public projection and remaining gates
 
-The allowlist schema rejects extra fields and nonpublic visibility. Repository
-visibility is checked anonymously before reads and again before export. Primary
-PR metadata, changed paths and policy use anonymous REST reads too; inaccessible
-allowlisted PRs are omitted from public scope links. Team requests require
-anonymous public evidence; secret/unproven team details are withheld even when
-GraphQL origin evidence is truncated. Bodies may be read for existing
+The allowlist schema rejects extra fields and nonpublic visibility. Only the
+repository visibility probes before reads and again before export are
+anonymous. Primary PR metadata, changed paths, policy, requested reviewers and
+base CODEOWNERS use `GH_TOKEN` or `GITHUB_TOKEN` when set (falling back to the
+authenticated `gh` CLI otherwise); inaccessible allowlisted PRs are omitted
+from public scope links. Team requests are exported only when REST positively
+reports `privacy: "closed"` (GitHub's visible org-team privacy value) and
+GraphQL does not mark the team `SECRET`; secret or unproven team entries are
+withheld even when GraphQL origin evidence is truncated. Bodies may be read for existing
 effective-author filtering but are never emitted. Raw responses, credentials,
 private metadata, assignees, team
 rosters and internal groupings are not output fields. Policy and owner fields

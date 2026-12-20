@@ -57,7 +57,7 @@ jobs:
         run: python3 tools/test_generate_site_index.py
 
       - name: Install Storage kanban test dependencies
-        run: python3 -m pip install --disable-pip-version-check -r tools/storage-pr-kanban/requirements.txt
+        run: python3 -m pip install --disable-pip-version-check --require-hashes -r tools/storage-pr-kanban/requirements.txt
 
       - name: Test Storage kanban collection and publication boundary
         run: python3 -m unittest discover -s tools/storage-pr-kanban -p 'test_*.py'

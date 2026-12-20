@@ -2,9 +2,10 @@
 
 import json
 from copy import deepcopy
+from pathlib import Path
 import unittest
 
-from projection import project_pull_request
+from projection import project_pull_request, validate_snapshot
 from test_support import AT, BASE, HEAD, REPO, connection, evidence, graph, pull, queued, team
 
 
@@ -118,7 +119,7 @@ class ProjectionTest(unittest.TestCase):
                 self.assertEqual(card["queue"]["observed_at"], AT)
 
     def test_malformed_request_origin_does_not_erase_public_requests(self):
-        requests = {"users": [{"login": "fixture-reviewer"}], "teams": [{"slug": "wg-storage"}]}
+        requests = {"users": [{"login": "fixture-reviewer"}], "teams": [{"slug": "wg-storage", "privacy": "closed"}]}
         for info in (None, [], "unavailable"):
             gql = graph(reviewRequests={"pageInfo": info, "nodes": [
                 {"requestedReviewer": team("wg-storage"), "asCodeOwner": True},
@@ -144,7 +145,8 @@ class ProjectionTest(unittest.TestCase):
         self.assertFalse(card["queue"]["value"]["member"])
 
     def test_requests_are_public_pending_users_and_teams_not_assignees(self):
-        requests = {"users": [{"login": "fixture-reviewer"}], "teams": [{"slug": "wg-storage"}, {"slug": "maintainers"}]}
+        requests = {"users": [{"login": "fixture-reviewer"}],
+                    "teams": [{"slug": "wg-storage", "privacy": "closed"}, {"slug": "maintainers", "privacy": "closed"}]}
         gql = graph(reviewRequests=connection([
             {"asCodeOwner": True, "requestedReviewer": team("wg-storage")},
             {"asCodeOwner": False, "requestedReviewer": team("maintainers")},
@@ -191,6 +193,8 @@ class ProjectionTest(unittest.TestCase):
     def test_incomplete_requests_preserve_only_safe_known_individuals(self):
         for requests in (
             {"users": [{"login": "Fixture-Reviewer"}], "teams": [{"slug": "unpublished-team", "privacy": "secret"}]},
+            {"users": [{"login": "Fixture-Reviewer"}], "teams": [{"slug": "unpublished-team"}]},
+            {"users": [{"login": "Fixture-Reviewer"}], "teams": [{"slug": "unpublished-team", "privacy": "unknown"}]},
             {"users": [{"login": "Fixture-Reviewer"}, {"login": "DO_NOT_EXPORT!"}], "teams": []},
             {"users": [{"login": "Fixture-Reviewer"}], "teams": None},
             {"users": [{"login": "Fixture-Reviewer"}], "teams": 42},
@@ -228,7 +232,7 @@ class ProjectionTest(unittest.TestCase):
         gql = graph(reviewRequests=connection([
             {"asCodeOwner": True, "requestedReviewer": team("wg-storage")}
         ], more=True))
-        card = self.project(proof=evidence(graphql=gql, requests={"users": [], "teams": [{"slug": "wg-storage"}]}))
+        card = self.project(proof=evidence(graphql=gql, requests={"users": [], "teams": [{"slug": "wg-storage", "privacy": "closed"}]}))
         self.assertIsNone(card["review_requests"]["value"][0]["as_code_owner"])
         self.assertEqual(card["review_requests"]["status"], "known")
 
@@ -368,6 +372,31 @@ class ProjectionTest(unittest.TestCase):
         pr = pull()
         pr["base"]["repo"]["private"] = True
         self.assertIsNone(self.project(pr))
+
+    def test_codeowners_terminal_wildcard_matches_only_direct_children(self):
+        text = "docs/* @example-storage/docs\n/recursive/ @example-storage/all\n"
+        files = [
+            {"filename": "docs/guide.md", "status": "modified"},
+            {"filename": "docs/build-app/troubleshooting.md", "status": "modified"},
+            {"filename": "recursive/nested/file.py", "status": "modified"},
+        ]
+        card = self.project(pull(changed_files=3), evidence(
+            codeowners={"text": text, "path": "CODEOWNERS", "sha": BASE}, files=files))
+        groups = {g["any_of"][0]: g["paths"] for g in card["owner_groups"]["value"]}
+        self.assertEqual(groups, {
+            "@example-storage/docs": ["docs/guide.md"],
+            "@example-storage/all": ["recursive/nested/file.py"],
+        })
+
+    def test_validate_snapshot_enforces_calendar_date_time_format(self):
+        fixture = json.loads((Path(__file__).parent / "fixtures/demo.json").read_text())
+        valid = deepcopy(fixture)
+        valid["generated_at"] = "2026-02-28T12:00:00Z"
+        validate_snapshot(valid, allow_fixture=True)
+        invalid = deepcopy(fixture)
+        invalid["generated_at"] = "2026-02-30T12:00:00Z"
+        with self.assertRaises(ValueError):
+            validate_snapshot(invalid, allow_fixture=True)
 
     def test_projection_drops_bodies_internal_metadata_and_raw_responses(self):
         card = self.project(pull(body="DO_NOT_EXPORT_BODY", private_notes="DO_NOT_EXPORT_NOTES", credentials="DO_NOT_EXPORT_CREDENTIAL"))

@@ -80,7 +80,7 @@ jobs:
         id: storage_kanban_dependencies
         continue-on-error: true
         timeout-minutes: 2
-        run: python3 -m pip install --disable-pip-version-check -r tools/storage-pr-kanban/requirements.txt
+        run: python3 -m pip install --disable-pip-version-check --require-hashes -r tools/storage-pr-kanban/requirements.txt
 
       - name: Assemble public Storage kanban pilot
         if: steps.storage_kanban_dependencies.outcome == 'success'

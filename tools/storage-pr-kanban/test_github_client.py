@@ -123,6 +123,19 @@ class GitHubClientTest(unittest.TestCase):
         self.assertNotIn("ghs_test_token", str(raised.exception))
         self.assertTrue(error.fp.closed)
 
+    def test_cli_fallback_preserves_http_status_without_leaking_raw_output(self):
+        client = GitHubClient()
+        ok = subprocess.CompletedProcess([], 0, "HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"ok\": true}", "")
+        missing = subprocess.CompletedProcess([], 1, "HTTP/2.0 404 Not Found\r\n\r\n{\"message\": \"DO_NOT_EXPORT\"}", "gh: Not Found (HTTP 404)")
+        with patch.dict("os.environ", {}, clear=True):
+            with patch("github_client.subprocess.run", return_value=ok) as run:
+                self.assertEqual(client.get("repos/example-storage/controller/contents/CODEOWNERS"), {"ok": True})
+                self.assertIn("--include", run.call_args.args[0])
+            with patch("github_client.subprocess.run", return_value=missing), self.assertRaises(GitHubUnavailable) as raised:
+                client.get("repos/example-storage/controller/contents/.github/CODEOWNERS")
+        self.assertEqual(raised.exception.status, 404)
+        self.assertNotIn("DO_NOT_EXPORT", str(raised.exception))
+
     def test_endpoint_cannot_redirect_reads_outside_github(self):
         client = GitHubClient()
         for endpoint in ["https://example.net/repos/a/b", "//example.net/x", "repos/a/../secrets", "repos/a/b\n"]:

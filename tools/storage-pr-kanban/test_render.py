@@ -158,7 +158,14 @@ class RenderTest(unittest.TestCase):
     def test_unassembled_template_is_honest_and_usable(self):
         page = (Path(__file__).resolve().parents[2] / "docs/storage-pr-kanban/index.html").read_text()
         self.assertIn("No snapshot has been assembled", page)
+        self.assertIn("style-src 'sha256-", page)
+        self.assertNotIn("'unsafe-inline'", page)
+        self.assertNotIn("'unsafe-eval'", page)
         self.assertEqual(len([1 for _, attrs in Document(page).elements if "data-lane" in attrs]), 6)
+        rendered = self.render()
+        self.assertIn("style-src 'sha256-", rendered)
+        self.assertNotIn("'unsafe-inline'", rendered)
+        self.assertNotIn("'unsafe-eval'", rendered)
 
     def test_render_cli_requires_fixture_acknowledgment_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:

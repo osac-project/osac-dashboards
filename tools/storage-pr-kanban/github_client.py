@@ -58,17 +58,36 @@ class GitHubClient:
             raise ValueError("Expected a repository-scoped GitHub API endpoint")
         return endpoint
 
-    def _gh(self, args, payload=None):
+    @staticmethod
+    def _parse_gh_status(stdout, stderr):
+        for text, pattern in ((stdout, r"^HTTP/\S+\s+(\d{3})\b"), (stderr, r"\bHTTP\s+(\d{3})\b")):
+            match = re.search(pattern, text or "", re.MULTILINE)
+            if match:
+                return int(match.group(1))
+        return None
+
+    def _gh(self, args, payload=None, *, include_status=False):
+        cmd = ["gh", "api", "--hostname", "github.com"]
+        if include_status:
+            cmd.append("--include")
+        cmd.extend(args)
         try:
             result = subprocess.run(
-                ["gh", "api", "--hostname", "github.com", *args],
+                cmd,
                 input=json.dumps(payload) if payload is not None else None,
                 capture_output=True, text=True, timeout=self._remaining(),
                 check=False,
             )
             if result.returncode:
-                raise GitHubUnavailable()
-            return json.loads(result.stdout)
+                status = self._parse_gh_status(result.stdout, result.stderr) if include_status else None
+                raise GitHubUnavailable(status)
+            body = result.stdout
+            if include_status:
+                for sep in ("\r\n\r\n", "\n\n"):
+                    if sep in body:
+                        body = body.split(sep, 1)[1]
+                        break
+            return json.loads(body)
         except (OSError, subprocess.TimeoutExpired, ValueError):
             raise GitHubUnavailable() from None
 
@@ -102,7 +121,7 @@ class GitHubClient:
             token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
             if token:
                 return self._http_get(endpoint, timeout=self._remaining(), token=token)
-            return self._gh([endpoint])
+            return self._gh([endpoint], include_status=True)
         if self.public_remaining <= (0 if final_check else 1):
             raise GitHubUnavailable()
         timeout = self._remaining(final_check=final_check)

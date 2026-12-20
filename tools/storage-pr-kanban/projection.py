@@ -84,7 +84,7 @@ def review_requests(repo, evidence, graph):
         withheld_teams = set()
         teams = public.get("teams")
         for item in teams if isinstance(teams, list) else []:
-            if isinstance(item, dict) and item.get("privacy") == "secret" and isinstance(item.get("slug"), str):
+            if isinstance(item, dict) and item.get("privacy") != "closed" and isinstance(item.get("slug"), str):
                 withheld_teams.add((repo.split("/")[0] + "/" + item["slug"]).lower())
         origins = {}
         requests = graph.get("reviewRequests")
@@ -122,7 +122,7 @@ def review_requests(repo, evidence, graph):
                     continue
                 identifier = name if kind == "user" else repo.split("/")[0] + "/" + name
                 origin = origins.get(identifier.lower())
-                if kind == "team" and identifier.lower() in withheld_teams:
+                if kind == "team" and (item.get("privacy") != "closed" or identifier.lower() in withheld_teams):
                     partial = True
                     continue
                 key = (kind, identifier.lower())
@@ -230,17 +230,27 @@ def owner_groups(repo, pr, evidence, policy):
             matcher = GitWildMatchPattern(pattern)
         except ValueError:
             return observation(None, source, at)
-        rules.append((matcher, list(dict.fromkeys(alternatives)), line_no))
+        rules.append((pattern, matcher, list(dict.fromkeys(alternatives)), line_no))
     enforcing = next((p for p in policy.values() if p["status"] == "known" and p["value"]["code_owner_review"] is True), None)
     groups = {}
+
+    def codeowners_match(pattern, matcher, path):
+        if not matcher.match_file(path):
+            return False
+        # In GitHub CODEOWNERS, terminal /* matches only direct children of that directory.
+        if pattern.endswith("/*") and not pattern.endswith("/**") and "/" in path:
+            if matcher.match_file(path.rsplit("/", 1)[0]):
+                return False
+        return True
+
     for file in files:
         if not isinstance(file, dict):
             return observation(None, source, at)
         path = file.get("filename")
         if not isinstance(path, str) or file.get("status") == "renamed":
             return observation(None, source, at)
-        match = next(((owners, number) for matcher, owners, number in reversed(rules)
-                      if matcher.match_file(path)), None)
+        match = next(((owners, number) for pattern, matcher, owners, number in reversed(rules)
+                      if codeowners_match(pattern, matcher, path)), None)
         if not match or not match[0]:
             continue
         alternatives, line_no = match
