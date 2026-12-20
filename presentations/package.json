@@ -6,6 +6,8 @@
   },
   "overrides": {
     "@xmldom/xmldom": "^0.9.12",
-    "markdown-it": "14.3.3"
+    "markdown-it": "14.3.3",
+    "source-map-js": "^1.2.2",
+    "ws": "^8.23.0"
   }
 }

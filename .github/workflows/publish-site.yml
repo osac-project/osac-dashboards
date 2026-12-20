@@ -83,7 +83,13 @@ jobs:
 
       - name: Assemble site
         run: |
-          cp presentations/*.html _site/presentations/
+          mkdir -p _site/presentations
+          shopt -s nullglob
+          presentation_htmls=(presentations/*.html)
+          shopt -u nullglob
+          if [ ${#presentation_htmls[@]} -gt 0 ]; then
+            cp "${presentation_htmls[@]}" _site/presentations/
+          fi
           if [ -d presentations/assets ]; then
             cp -R presentations/assets _site/presentations/
           fi
