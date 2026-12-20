@@ -1,0 +1,78 @@
+name: Test PR dashboard
+
+on:
+  pull_request:
+    paths:
+      - "docs/pr-dashboard/**"
+      - "tools/generate-site-index.py"
+      - "tools/pr-notify/**"
+      - "tools/test_generate_site_index.py"
+      - "tools/test_pr_dashboard.js"
+      - ".github/workflows/pr-dashboard-verify.yml"
+      - ".github/workflows/publish-site.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/pr-dashboard/**"
+      - "tools/generate-site-index.py"
+      - "tools/pr-notify/**"
+      - "tools/test_generate_site_index.py"
+      - "tools/test_pr_dashboard.js"
+      - ".github/workflows/pr-dashboard-verify.yml"
+      - ".github/workflows/publish-site.yml"
+
+concurrency:
+  group: pr-dashboard-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  test-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read  # Checks out the dashboard test and static site source.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Test dashboard data provider
+        run: python3 -m unittest discover -s tools/pr-notify -p 'test_*.py'
+
+      - name: Test site index generator
+        run: python3 tools/test_generate_site_index.py
+
+      - name: Validate publication inputs
+        run: |
+          python3 tools/generate-site-index.py "$RUNNER_TEMP/index.html"
+          (
+            cd tools/pr-notify
+            python3 generate_manifest.py --output "$RUNNER_TEMP/dashboards.json"
+            python3 - "$RUNNER_TEMP/dashboards.json" <<'PY'
+          import glob, json, os, subprocess, sys
+          manifest = json.loads(open(sys.argv[1]).read())
+          manifest_slugs = {entry["slug"] for entry in manifest}
+          config_slugs = set()
+          for config in sorted(glob.glob("config*.example.toml")):
+              path = subprocess.check_output(
+                  [sys.executable, "generate.py", "--config", config, "--output", "/dev/null", "--print-data-path"],
+                  text=True,
+              ).strip()
+              config_slugs.add(os.path.basename(os.path.dirname(path)))
+          assert manifest_slugs == config_slugs, f"slug mismatch: {manifest_slugs} != {config_slugs}"
+          assert os.path.isfile("../../docs/pr-dashboard/index.html"), "missing dashboard template"
+          PY
+          )
+
+      - name: Test dashboard link safety
+        run: node tools/test_pr_dashboard.js

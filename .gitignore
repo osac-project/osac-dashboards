@@ -1,0 +1,7 @@
+/_site/
+/.artifacts/
+/index.html
+docs/*/data.json
+__pycache__/
+*.pyc
+.DS_Store
