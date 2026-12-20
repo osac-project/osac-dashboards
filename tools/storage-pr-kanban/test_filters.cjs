@@ -51,6 +51,10 @@ before(async () => {
       Object.assign(card.review_requests, {status: "known", value: [], observed_at: snapshot.generated_at});
     }
   });
+  renderVariant("legacy-merged-request", (snapshot) => {
+    const merged = snapshot.cards.find((card) => card.lane === "merged");
+    merged.review_requests.value = [{kind: "user", identifier: "fixture-merged-reviewer", as_code_owner: null}];
+  });
   renderVariant("legacy-authors", (snapshot) => {
     for (const card of snapshot.cards) delete card.author;
   });
@@ -236,7 +240,7 @@ test("authored mode spans all lanes and keeps authored cards with unknown review
   await select(page, "fixture-author", "authored");
   await expectPRs(page, [701, 703, 704, 705, 709, 710], [1, 1, 1, 1, 1, 1]);
   assert.match(await page.locator('[data-pr$="#710"] .requests').textContent(), /unavailable/);
-  assert.doesNotMatch(await page.locator("#filter-coverage").textContent(), /Review requests/);
+  assert.doesNotMatch(await page.locator("#filter-coverage").textContent(), /Pending reviews/);
 });
 
 test("direct mode includes partial known requests and excludes team requests and known empty", async (t) => {
@@ -246,8 +250,8 @@ test("direct mode includes partial known requests and excludes team requests and
   assert.match(await page.locator('[data-pr$="#703"] .requests').textContent(), /Team: @example-storage\/fixture-reviewer/);
   assert.match(await page.locator('[data-pr$="#705"] .requests').textContent(), /No pending review requests/);
   assert.match(await page.locator('[data-pr$="#704"] .requests').textContent(), /incomplete/);
-  assert.match(await page.locator("#filter-coverage").textContent(), /unavailable on 1 card; incomplete on 1 card/);
-  assert.match(await page.locator("#filter-coverage").textContent(), /matches and user choices may be missing/);
+  assert.equal(await page.locator("#filter-coverage").textContent(),
+    "Pending reviews unavailable on 1 open card, incomplete on 1 open card.");
   assert.match(await page.locator('[data-pr$="#711"] .author').textContent(), /Author unavailable/);
 });
 
@@ -344,7 +348,7 @@ test("unavailable reviews do not erase authored matches or masquerade as empty",
   const page = await openFixture(t, "unknown-requests");
   await select(page, "fixture-reviewer", "review");
   await expectPRs(page, [], [0, 0, 0, 0, 0, 0]);
-  assert.match(await page.locator("#filter-coverage").textContent(), /unavailable on 11 cards/);
+  assert.match(await page.locator("#filter-coverage").textContent(), /unavailable on 10 open cards/);
   await workChoice(page, "both").check();
   await expectPRs(page, [702, 706], [0, 1, 0, 0, 1, 0]);
 });
@@ -357,19 +361,36 @@ test("known empty reviews produce no direct matches and no review uncertainty wa
   assert.match(await page.locator('[data-pr$="#710"] .requests').textContent(), /No pending review requests observed/);
 });
 
+test("merged review data is inapplicable and never produces a user choice or a review match", async (t) => {
+  const page = await openFixture(t, "legacy-merged-request");
+  assert.equal(await userChoice(page, "fixture-merged-reviewer").count(), 0);
+  const merged = page.locator('[data-pr$="#709"]');
+  assert.equal(await merged.getAttribute("data-review-status"), "not_applicable");
+  assert.equal(await merged.getAttribute("data-direct-reviewers"), "");
+  assert.match(await merged.locator(".requests").textContent(), /Not applicable to merged PRs/);
+  await select(page, "fixture-author", "authored");
+  assert.equal(await merged.isVisible(), true);
+  await workChoice(page, "review").check();
+  assert.equal(await merged.isVisible(), false);
+});
+
 test("older snapshots with no author preserve known review matches and disclose missing authors", async (t) => {
   const page = await openFixture(t, "legacy-authors");
   assert.deepEqual(await page.locator("#github-user .filter-chip").allTextContents(), ["Everyone", "@fixture-reviewer"]);
   await select(page, "fixture-reviewer", "both");
   await expectPRs(page, [702, 704, 707, 711], [0, 1, 0, 2, 1, 0]);
-  assert.match(await page.locator("#filter-coverage").textContent(), /Author unavailable on 11 cards/);
+  assert.match(await page.locator("#filter-coverage").textContent(), /Authors unavailable on 11 cards/);
 });
 
 test("collection gaps and empty snapshots are explicit", async (t) => {
   const page = await openFixture(t, "incomplete-collection");
+  assert.equal(await page.locator(".filter-coverage").count(), 1);
+  assert.equal(await page.locator("#filter-coverage").textContent(),
+    "PR collection incomplete. Authors unavailable on 1 card. Pending reviews unavailable on 1 open card, incomplete on 1 open card.");
   await select(page, "fixture-author", "authored");
   await expectPRs(page, [701, 703, 704, 705, 709, 710], [1, 1, 1, 1, 1, 1]);
-  assert.match(await page.locator("#filter-coverage").textContent(), /Collection is incomplete/);
+  assert.equal(await page.locator("#filter-coverage").textContent(),
+    "PR collection incomplete. Authors unavailable on 1 card.");
   await page.goto(pages["no-cards"]);
   assert.equal(await page.locator("#filter-empty").textContent(), "No PR cards were collected in this snapshot.");
   assert.equal(await page.locator("#github-user input[type=radio]").count(), 1);

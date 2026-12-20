@@ -116,7 +116,7 @@ jobs:
       - name: Assemble public Storage kanban pilot
         if: steps.storage_kanban_dependencies.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 2
+        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

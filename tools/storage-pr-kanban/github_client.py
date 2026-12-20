@@ -1,7 +1,8 @@
 """Bounded GitHub reads with an explicit anonymous visibility boundary."""
 
-import json
+from datetime import datetime
 from http.client import HTTPException
+import json
 import os
 import re
 import subprocess
@@ -12,9 +13,32 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 
 class GitHubUnavailable(RuntimeError):
-    def __init__(self, status=None):
+    def __init__(self, status=None, *, failure=None):
         super().__init__("GitHub observation unavailable")
         self.status = status
+        self.failure = failure or self.http_failure(status)
+
+    @staticmethod
+    def http_failure(status):
+        if status in (401, 403):
+            return "denied"
+        if status == 404:
+            return "not_found"
+        if status == 429:
+            return "rate_limited"
+        if status is not None:
+            return "server_error" if 500 <= status < 600 else "http_error"
+        return "unavailable"
+
+
+def github_timestamp(value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            return False
+        return True
+    return False
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -25,18 +49,26 @@ class NoRedirect(HTTPRedirectHandler):
 class GitHubClient:
     """Only GitHub.com API endpoints; never return API errors or raw diagnostics."""
 
-    def __init__(self, timeout=15, max_pages=40, budget_seconds=90):
+    def __init__(self, timeout=15, max_pages=40, budget_seconds=180, *, final_checks=1):
         self.timeout = timeout
+        self.final_timeout = min(timeout, 5)
+        self.final_checks = final_checks
         self.max_pages = max_pages
         self.deadline = time.monotonic() + budget_seconds
         self.opener = build_opener(NoRedirect)
         self.public_remaining = 60
 
     def _remaining(self, *, final_check=False):
-        # Ordinary reads leave one request timeout for the final visibility probe.
-        remaining = self.deadline - time.monotonic() - (0 if final_check else self.timeout)
+        # Each final probe gets its own time and quota slot.
+        if final_check:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0 or self.final_checks <= 0:
+                raise GitHubUnavailable(failure="budget")
+            return min(self.final_timeout, remaining / self.final_checks)
+        reserved = self.final_checks * self.final_timeout
+        remaining = self.deadline - time.monotonic() - reserved
         if remaining <= 0:
-            raise GitHubUnavailable()
+            raise GitHubUnavailable(failure="budget")
         return min(self.timeout, remaining)
 
     def _observe_quota(self, response):
@@ -79,7 +111,7 @@ class GitHubClient:
                 check=False,
             )
             if result.returncode:
-                status = self._parse_gh_status(result.stdout, result.stderr) if include_status else None
+                status = self._parse_gh_status(result.stdout, result.stderr)
                 raise GitHubUnavailable(status)
             body = result.stdout
             if include_status:
@@ -88,8 +120,12 @@ class GitHubClient:
                         body = body.split(sep, 1)[1]
                         break
             return json.loads(body)
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            raise GitHubUnavailable() from None
+        except subprocess.TimeoutExpired:
+            raise GitHubUnavailable(failure="timeout") from None
+        except OSError:
+            raise GitHubUnavailable(failure="transport") from None
+        except ValueError:
+            raise GitHubUnavailable(failure="invalid_response") from None
 
     def _http_get(self, endpoint, *, timeout, token=None, observe_public_quota=False):
         headers = {
@@ -108,10 +144,16 @@ class GitHubClient:
         except HTTPError as error:
             if observe_public_quota:
                 self._observe_quota(error)
+            rate_limited = error.code == 403 and error.headers and error.headers.get("X-RateLimit-Remaining") == "0"
             error.close()
-            raise GitHubUnavailable(error.code) from None
-        except (URLError, OSError, HTTPException, ValueError):
-            raise GitHubUnavailable() from None
+            raise GitHubUnavailable(error.code, failure="rate_limited" if rate_limited else None) from None
+        except (TimeoutError, URLError) as error:
+            timed_out = isinstance(error, TimeoutError) or isinstance(error.reason, TimeoutError)
+            raise GitHubUnavailable(failure="timeout" if timed_out else "transport") from None
+        except (OSError, HTTPException):
+            raise GitHubUnavailable(failure="transport") from None
+        except ValueError:
+            raise GitHubUnavailable(failure="invalid_response") from None
 
     def get(self, endpoint, *, public=False, final_check=False):
         endpoint = self._endpoint(endpoint)
@@ -122,9 +164,13 @@ class GitHubClient:
             if token:
                 return self._http_get(endpoint, timeout=self._remaining(), token=token)
             return self._gh([endpoint], include_status=True)
-        if self.public_remaining <= (0 if final_check else 1):
-            raise GitHubUnavailable()
+        if final_check and self.final_checks <= 0:
+            raise GitHubUnavailable(failure="budget")
+        if self.public_remaining <= (0 if final_check else self.final_checks):
+            raise GitHubUnavailable(failure="public_quota")
         timeout = self._remaining(final_check=final_check)
+        if final_check:
+            self.final_checks -= 1
         # No Authorization header, cookies, gh fallback, or redirects here.
         self.public_remaining -= 1
         return self._http_get(endpoint, timeout=timeout, observe_public_quota=True)
@@ -141,25 +187,25 @@ class GitHubClient:
             params.update(per_page=100, page=page)
             items = self.get(parts.path + "?" + urlencode(params), public=public)
             if not isinstance(items, list):
-                raise GitHubUnavailable()
+                raise GitHubUnavailable(failure="invalid_response")
             for item in items:
                 if not isinstance(item, dict):
-                    raise GitHubUnavailable()
+                    raise GitHubUnavailable(failure="invalid_response")
                 if updated_since:
                     updated = item.get("updated_at")
-                    if not isinstance(updated, str):
-                        raise GitHubUnavailable()
+                    if not github_timestamp(updated):
+                        raise GitHubUnavailable(failure="invalid_response")
                     if updated < updated_since:
                         return result
                 result.append(item)
             if len(items) < 100:
                 return result
-        raise GitHubUnavailable()
+        raise GitHubUnavailable(failure="page_limit")
 
     def graphql(self, query, variables):
         result = self._gh(["graphql", "--input", "-"], {
             "query": query, "variables": variables,
         })
         if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
-            raise GitHubUnavailable()
+            raise GitHubUnavailable(failure="graphql_response")
         return result["data"]

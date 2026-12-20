@@ -54,8 +54,14 @@ def card_html(card, fixture):
     author = card.get("author", {"status": "unavailable", "value": None, "observed_at": None})
     author_login = author["value"] or ''
     author_html = f'Author <b>@{e(author_login)}</b>' if author_login else 'Author unavailable'
-    direct_reviewers = ' '.join(request["identifier"] for request in card["review_requests"]["value"] or []
-                                if request["kind"] == "user")
+    requests = card["review_requests"]
+    merged_card = card["lane"] == "merged"
+    review_status = "not_applicable" if merged_card else requests["status"]
+    direct_reviewers = '' if merged_card else ' '.join(
+        request["identifier"] for request in requests["value"] or [] if request["kind"] == "user")
+    review_html = '<p>Not applicable to merged PRs.</p>' if merged_card else requests_html(requests)
+    review_detail = '' if merged_card else (
+        f'<p>Pending requests observed {timestamp(requests["observed_at"])}. Assignees are not review requests.</p>')
     ci = card["ci"]["value"] or "unavailable"
     approval = card["approval"]["value"] or "unavailable"
     title = e(card["title"]) if fixture else source_link(card["url"], card["title"], False)
@@ -97,11 +103,11 @@ def card_html(card, fixture):
                    if card["required_group_status"] == "verified" else "Required group not verified")
     merged = f'<p>Merged {timestamp(card["merged_at"])}</p>' if card["merged_at"] else ''
     representation = "No public reviews observed." if card["represented_teams"]["status"] == "known" else "Represented teams unavailable: public association not proven."
-    return f'''<article class="pr-card" data-pr="{e(card['repository'])}#{card['number']}" data-author="{e(author_login)}" data-author-status="{author['status']}" data-direct-reviewers="{e(direct_reviewers)}" data-review-status="{card['review_requests']['status']}">
+    return f'''<article class="pr-card" data-pr="{e(card['repository'])}#{card['number']}" data-author="{e(author_login)}" data-author-status="{author['status']}" data-direct-reviewers="{e(direct_reviewers)}" data-review-status="{review_status}">
       <div class="pr-top"><span class="pr-id">#{card['number']}</span><span class="ci ci-{e(ci.lower())}">Head CI · {e(ci.lower())}</span></div>
       <h4>{title}</h4><p class="repo">{e(card['repository'])}</p><p class="base">Base <b>{e(card['base'])}</b></p>
       <p class="author">{author_html}</p>
-      <div class="requests"><p><b>Pending review requests</b></p>{requests_html(card['review_requests'])}</div>
+      <div class="requests"><p><b>Pending review requests</b></p>{review_html}</div>
       <p class="requirements">{requirement}</p>{queue_html}
       <p class="action"><strong>Next action</strong>{e(card['next_action'])}</p>
       <details><summary>Evidence &amp; approval context</summary><div class="evidence">
@@ -109,12 +115,37 @@ def card_html(card, fixture):
         <p>Head CI: {e(ci)} · observed {timestamp(card['ci']['observed_at'])}<br>Head <code>{e(card['head_sha'])}</code>. Merge-group checks are not collected.</p>
         <p>PR observed {timestamp(card['observed_at'])}<br>Updated {timestamp(card['updated_at'])}</p>{merged}
         <p>Actual PR author observed {timestamp(author['observed_at'])}; no attribution or team membership inferred.</p>
-        <p>Pending requests observed {timestamp(card['review_requests']['observed_at'])}. Assignees are not review requests.</p>
+        {review_detail}
         <p><b>Candidate owners · alternatives, not a team roster</b></p>{owner_html}
         {''.join(policy_html)}<p>{representation} Review history does not establish a current group requirement.</p>
         <p>{source_link(card['url'], 'Public PR', fixture)} · {source_link(queue['source'], 'Queue field reference', fixture)}</p>
       </div></details>
     </article>'''
+
+
+def coverage_warning(snapshot):
+    def cards_label(count, *, open_only=False):
+        return f"{count} {'open ' if open_only else ''}card{'s' if count != 1 else ''}"
+
+    cards = snapshot["cards"]
+    collection = any(snapshot[key]["status"] == "unavailable" for key in ("open_pull_requests", "recent_merges"))
+    unknown_authors = sum(card.get("author", {}).get("status") != "known" for card in cards)
+    reviews = {status: sum(card["lane"] != "merged" and card["review_requests"]["status"] == status for card in cards)
+               for status in ("unavailable", "partial")}
+    review_gaps = []
+    if reviews["unavailable"]:
+        review_gaps.append(f'unavailable on {cards_label(reviews["unavailable"], open_only=True)}')
+    if reviews["partial"]:
+        review_gaps.append(f'incomplete on {cards_label(reviews["partial"], open_only=True)}')
+    messages = {
+        "collection": "PR collection incomplete" if collection or snapshot["availability"] != "known" else "",
+        "authors": f"Authors unavailable on {cards_label(unknown_authors)}" if unknown_authors else "",
+        "reviews": "Pending reviews " + ", ".join(review_gaps) if review_gaps else "",
+    }
+    text = ". ".join(message for message in messages.values() if message)
+    attrs = ' '.join(f'data-{key}="{e(message)}"' for key, message in messages.items())
+    return (f'<div role="status"><p class="filter-coverage" id="filter-coverage" {attrs}'
+            f'{"" if text else " hidden"}>{e(text + "." if text else "")}</p></div>')
 
 
 def render_snapshot(snapshot, *, allow_fixture=False):
@@ -123,8 +154,6 @@ def render_snapshot(snapshot, *, allow_fixture=False):
     notice = ''
     if fixture:
         notice = '<div class="notice"><strong>Fictional fixture · No live observations</strong><p>Every PR, team, result and timestamp below is synthetic. Example repository links are disabled.</p></div>'
-    if snapshot["availability"] != "known":
-        notice += '<div class="notice"><strong>Collection incomplete</strong><p>Only observed cards are shown. Unavailable sources do not mean no work or no recent merges.</p></div>'
     repositories = ', '.join(snapshot["scope"]["repositories"]) or 'No repository visibility verified'
     counts = [len([c for c in snapshot["cards"] if c["lane"] == key]) for key, _, _ in LANES]
     open_count = snapshot['open_pull_requests']['count']
@@ -134,8 +163,7 @@ def render_snapshot(snapshot, *, allow_fixture=False):
     board = []
     for (key, title, note), count in zip(LANES, counts):
         cards = ''.join(card_html(c, fixture) for c in snapshot["cards"] if c["lane"] == key)
-        complete = (merges if key == "merged" else snapshot["open_pull_requests"])["status"] == "known"
-        empty = 'No PRs observed in this lane.' if complete else 'No cards available; collection is incomplete.'
+        empty = 'No PRs observed in this lane.'
         empty_html = f'<p class="empty" data-unfiltered="{e(empty)}"{" hidden" if count else ""}>{empty}</p>'
         board.append(f'<section class="lane" id="lane-{key}" data-lane="{key}" aria-labelledby="title-{key}"><div class="lane-header"><div class="lane-title"><h3 id="title-{key}">{e(title)}</h3><span class="count" aria-label="{count} observed cards">{count}</span></div><p>{note}</p></div>{cards}{empty_html}</section>')
     controls = '''<section class="work-filter" id="work-filter" aria-labelledby="filter-title" hidden>
@@ -155,10 +183,9 @@ def render_snapshot(snapshot, *, allow_fixture=False):
           <label class="filter-chip"><input type="radio" name="work-mode" value="both" checked><span>Both</span></label>
         </div></fieldset>
       </div><p class="filter-help" id="filter-help">Filter only the collected scope; no additional PRs are fetched. Both includes authored PRs or outstanding individual review requests, once per card. Team requests never identify individuals. Everyone shows all collected cards in every mode.</p>
-      <div class="filter-feedback" role="status" aria-live="polite" aria-atomic="true"><p class="filter-summary" id="filter-summary"></p><p class="filter-coverage" id="filter-coverage" hidden></p><p class="filter-empty" id="filter-empty" hidden></p></div>
+      <div class="filter-feedback" role="status" aria-live="polite" aria-atomic="true"><p class="filter-summary" id="filter-summary"></p><p class="filter-empty" id="filter-empty" hidden></p></div>
     </section><noscript><p class="board-note">Showing Everyone. Enable JavaScript to filter the cards already in this page.</p></noscript>'''
-    incomplete = snapshot["availability"] != "known" or any(snapshot[k]["status"] != "known" for k in ("open_pull_requests", "recent_merges"))
-    content = f'''{notice}{metrics}{controls}<div class="toolbar"><h2>Pull requests <small>· <span id="visible-card-count">{len(snapshot['cards'])}</span> of {len(snapshot['cards'])} observed</small></h2><nav class="lane-links" aria-label="Jump to lane">{links}</nav></div><p class="board-note">Repositories: {e(repositories)}. PR allowlist additions: {len(snapshot['scope']['included_prs'])}.<br>Recent merges: {timestamp(merges['since'])} through {timestamp(merges['until'])}, inclusive. Each lane is a current observation, not a required sequence.</p><div class="board" id="board" data-collection-incomplete="{str(incomplete).lower()}">{''.join(board)}</div>'''
+    content = f'''{notice}{metrics}{controls}{coverage_warning(snapshot)}<div class="toolbar"><h2>Pull requests <small>· <span id="visible-card-count">{len(snapshot['cards'])}</span> of {len(snapshot['cards'])} observed</small></h2><nav class="lane-links" aria-label="Jump to lane">{links}</nav></div><p class="board-note">Repositories: {e(repositories)}. PR allowlist additions: {len(snapshot['scope']['included_prs'])}.<br>Recent merges: {timestamp(merges['since'])} through {timestamp(merges['until'])}, inclusive. Lanes reflect observations in this snapshot.</p><div class="board" id="board">{''.join(board)}</div>'''
     template = TEMPLATE.read_text()
     before, separator, remainder = template.partition('<!-- SNAPSHOT START -->')
     _, end, after = remainder.partition('<!-- SNAPSHOT END -->')

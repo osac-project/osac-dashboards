@@ -142,12 +142,18 @@ gate still applies. An empty or invalid scope never silently widens collection.
 
 Repository visibility probes (initial and final `GET /repos/<owner>/<repo>`) and
 open-PR `requested_reviewers` reads are strictly anonymous and never use
-credentials, ensuring exported team requests are anonymously corroborated
-(subject to the shared 60 req/hr anonymous budget; merged PRs skip
-`requested_reviewers` and leave `review_requests` unavailable). Once a repository is proven
+credentials. Repository probes require the matching full name, `private: false`,
+and explicit `visibility: public`. Every exported team request is anonymously
+corroborated. Merged PRs skip `requested_reviewers`. The v1 data retains an
+unavailable observation with a null value, and the board derives “not
+applicable” from the merged lane. Once a repository is proven
 public, PR lists, PR details, changed paths, reviews, policy, base CODEOWNERS,
-and GraphQL queries use `GH_TOKEN` (`GITHUB_TOKEN` in GitHub Actions, falling
-back to `gh api` when no env token is set). GraphQL identities are withheld
+and GraphQL queries use the available GitHub credential. In Actions, the
+workflow passes `secrets.GITHUB_TOKEN` as `GH_TOKEN`. REST sends it directly
+and GraphQL uses `gh api graphql`. The token's granted permissions are scoped
+to the workflow repository. Cross-repository GraphQL and classic protection
+availability depend on GitHub's permissions and must be verified in Actions.
+GraphQL identities are withheld
 unless corroborated by REST requests. Negative privacy evidence still withholds
 a team when the GraphQL connection is truncated. The repository is re-checked
 anonymously before export; if the final check cannot prove public visibility,
@@ -156,14 +162,32 @@ successful PR projection. No roster endpoint is called. Nonempty review-team
 representations remain unavailable because their public association is not
 established.
 
-Reads have per-request timeouts, a 90-second request budget and bounded
-pagination. Within each repository, selected primary PR reads precede optional
-enrichment. Ordinary reads leave one anonymous request and one per-request
-timeout for the final public repository check. The anonymous request allowance
-starts at 60 and is lowered by `X-RateLimit-Remaining` responses. A shared IP's
+Ordinary reads have up to 15 seconds per request, a shared 180-second
+collection budget and bounded pagination. The collector checks initial
+visibility, reads open and recent merge lists across the scope, and fetches
+the selected PR details. It
+attempts anonymous pending reviews for every open card before GraphQL, review
+history, changed paths, policies or CODEOWNERS. Each configured repository
+reserves one anonymous request and up to five seconds for its final probe.
+The four configured repositories reserve 20 seconds, leaving 160 seconds for
+ordinary reads and 60 seconds in the four-minute Pages step for local work
+outside the request budget, including validation and writing the site files.
+The deterministic timing test uses four repositories with 16 open and eight
+merged PRs. It completes the primary and pending-review reads in 74 seconds,
+leaving 86 seconds of ordinary-read headroom for enrichment.
+These are simulated timings. REST uses a socket timeout, and actual latency,
+credential permissions and anonymous quota vary independently.
+The anonymous request allowance starts at 60 and is lowered by
+`X-RateLimit-Remaining` responses. A shared IP's
 other callers or a failed request can still exhaust that allowance; if the
 final check cannot prove public visibility, that repository is omitted.
 No cached initial visibility substitutes for the final check.
+
+The live assembler logs one line per configured repository in scope order,
+with visibility outcomes, primary and enrichment failure classes, and pending
+review coverage counts. Repositories withheld at either visibility check
+report only visibility outcomes. The logs include no repository or PR
+identifiers, response bodies, or raw diagnostics.
 
 Truncation, denial, malformed evidence and missing positions must
 not be interpreted as empty or successful. Expected GitHub failures preserve

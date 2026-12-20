@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-D28erFAIRFO5lg7fzdTfo1lJ8sTF1y9BaQin3lQusNU='; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-x5KSRgGMoFdvv+f+YqoeBjX3+32MU6GOIBjHcnR9Smw='; base-uri 'none'; form-action 'none'">
   <meta name="description" content="A GitHub-only Storage pull request kanban pilot, with explicit observation times and unavailable data.">
   <title>Storage PR Kanban · OSAC</title>
   <style>
@@ -62,7 +62,7 @@
     .filter-feedback { font-size: 13px; margin-top: 12px; overflow-wrap: anywhere; }
     .filter-feedback p { margin: 7px 0 0; }
     .filter-summary { font-weight: 600; }
-    .filter-coverage { color: #624817; background: #fff4db; border-left: 3px solid #b38c3e; padding: 9px 12px; }
+    .filter-coverage { font-size: 13px; margin: 0 0 18px; overflow-wrap: anywhere; color: #624817; background: #fff4db; border-left: 3px solid #b38c3e; padding: 9px 12px; }
     .filter-empty { border: 1px dashed #809a91; border-radius: 5px; padding: 12px; }
     .author { font-size: 12px; color: var(--muted); margin: 6px 0; }
     time { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -129,7 +129,7 @@
   <a class="skip" href="#board">Skip to pull requests</a>
   <header class="masthead"><div class="brand">OSAC<small>Storage working group</small></div><span>GitHub only · pilot</span></header>
   <main>
-    <div class="hero"><div><p class="eyebrow">Pull request flow</p><h1>Storage PR Kanban</h1><p class="lead">Review requests, checks and merge queues, with the evidence behind each state.</p></div><aside class="scope"><strong>A focused comparison trial</strong><p>Uses the Storage dashboard’s repository and effective-author scope by default. Explicit PR additions can cover dependencies across authors.</p></aside></div>
+    <div class="hero"><div><p class="eyebrow">Pull request flow</p><h1>Storage PR Kanban</h1><p class="lead">Review requests, checks and merge queues, with the evidence behind each state.</p></div><aside class="scope"><strong>Snapshot scope</strong><p>Uses the Storage dashboard’s repository and effective-author scope by default, with recent merges and any explicitly included PRs.</p></aside></div>
     <!-- SNAPSHOT START -->
     <div class="notice"><strong>No snapshot has been assembled</strong><p>This source template contains no PR observations. Build the pilot to collect public GitHub evidence or explicitly render the fictional fixture.</p></div>
     <h2>Pull requests</h2>
@@ -145,7 +145,7 @@
     <section class="reading" aria-label="How to read this pilot">
       <div><h2>Approval is one observation</h2><p>Native GitHub approval does not prove every custom CI approval rule is satisfied. Requested teams and candidate owners are separate. Maintainers stay distinct; membership is never inferred.</p></div>
       <div><h2>Positions belong to a queue</h2><p>Each exact position belongs to one repository and base branch at its observation time. Card order is not queue rank. CI runs and event-derived membership do not establish position.</p></div>
-      <div><h2>Unknown stays unknown</h2><p>Unavailable does not mean empty, optional or approved. Hold is an independent state, never a required step. This is a collected snapshot, not a live subscription.</p></div>
+      <div><h2>Reading the snapshot</h2><p>Unavailable observations leave the underlying state unknown. Hold is independent of the other lanes. Counts and filters use this snapshot’s scope and observations.</p></div>
     </section>
     <footer><span>Public GitHub projection · schema v1</span><span><a href="schema.json">Data schema</a> · <a href="https://github.com/osac-project/osac-dashboards/blob/main/docs/storage-pr-kanban/README.md">Pilot scope and limits</a></span></footer>
   </main>

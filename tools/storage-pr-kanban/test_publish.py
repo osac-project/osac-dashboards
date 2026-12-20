@@ -17,7 +17,7 @@ from unittest.mock import patch
 from collect import load_scope
 from publish import assemble_site, build_live_site, main
 from projection import ROOT, validate_snapshot
-from test_collect import FakeGitHub, NOW, SINCE
+from test_collect import FakeGitHub, NOW, REPOS, SINCE
 from test_support import REPO, connection, graph, queued, team
 
 FIXTURE = Path(__file__).parent / "fixtures/demo.json"
@@ -248,6 +248,41 @@ class AssemblyTest(unittest.TestCase):
         with patch("publish.GitHubClient", side_effect=AssertionError("Must reject before collection")), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*args, "--allow-fixture"]), 1)
         self.assertEqual(self.contents(), before)
+
+    def test_live_cli_reserves_each_probe_and_omits_repo_without_final_proof(self):
+        config = Path(self.tmp.name) / "scope.toml"
+        config.write_text(f'repos = {json.dumps(REPOS)}\nfilter_authors = ["fixture-contributor"]\n')
+        args = ["--site-root", str(self.site), "--live", "--scope", str(config),
+                "--since", "2026-12-10T14:00:00Z", "--until", "2026-12-17T14:00:00Z"]
+        client = FakeGitHub()
+        public_get = client.get
+        paginate = client.paginate
+        logs = io.StringIO()
+
+        def get(endpoint, *, public=False, final_check=False):
+            if endpoint == f"repos/{REPO}" and final_check:
+                return {"private": True, "full_name": REPO, "visibility": "private"}
+            for repo in REPOS[1:]:
+                if endpoint == f"repos/{repo}":
+                    return {"private": False, "full_name": repo, "visibility": "public"}
+            return public_get(endpoint, public=public, final_check=final_check)
+
+        def lists(endpoint, **kwargs):
+            return paginate(endpoint, **kwargs) if endpoint.startswith(f"repos/{REPO}/") else []
+
+        with (patch("publish.GitHubClient", return_value=client) as factory, redirect_stdout(logs),
+              patch.object(client, "get", side_effect=get), patch.object(client, "paginate", side_effect=lists)):
+            self.assertEqual(main(args), 0)
+        factory.assert_called_once_with(final_checks=4)
+        pilot = self.site / "storage-pr-kanban"
+        data = json.loads((pilot / "data.json").read_text())
+        self.assertEqual(data["scope"]["repositories"], REPOS[1:])
+        self.assertEqual(data["cards"], [])
+        self.assertIsNone(data["open_pull_requests"]["count"])
+        self.assertIsNone(data["recent_merges"]["count"])
+        self.assertIn("repo[1] initial_visibility=ok final_visibility=public_unverified:1", logs.getvalue())
+        for content in (logs.getvalue(), (pilot / "index.html").read_text(), json.dumps(data)):
+            self.assertNotIn(REPO, content)
 
 
 if __name__ == "__main__":
