@@ -46,12 +46,15 @@ remain whole-snapshot collection totals. Filtering only hides cards. It never
 renumbers or relabels queue positions, changes observation times, or reassigns
 lanes. With scripts disabled, every collected card remains visible.
 
-Unavailable authors and review requests remain unknown. Partial request lists
+The board shows one warning for incomplete PR collection, unavailable authors,
+or gaps in pending reviews relevant to the selected filter. Pending review
+requests apply only to open PRs. Merged PRs can still match by author.
+Partial request lists
 retain safely verified entries, including direct matches, and disclose that
 further matches or user choices may be missing. A known empty request list is
 complete and has no direct matches. **Both** keeps authored cards even when
 their requests are unavailable, and keeps direct matches when the author is
-unknown. Incomplete collection is also disclosed. An empty filtered view means
+unknown. An empty filtered view means
 no observed match, not proof that a person has no work. Older v1 snapshots that
 omit the optional `author` observation remain readable with author unavailable.
 
@@ -162,7 +165,8 @@ publishing credential's GraphQL access has not been live-qualified.
 The allowlist schema rejects extra fields and nonpublic visibility. Repository
 visibility probes (before reads and before export) and open-PR
 `requested_reviewers` reads are anonymous so every exported team request is
-directly corroborated without credentials. Primary PR metadata, changed paths,
+directly corroborated without credentials. Both repository probes require
+explicit public visibility. Primary PR metadata, changed paths,
 policy, reviews and base CODEOWNERS use `GH_TOKEN` or `GITHUB_TOKEN` when set
 (falling back to the authenticated `gh` CLI otherwise); inaccessible allowlisted
 PRs are omitted from public scope links. Team requests are exported only when
@@ -187,5 +191,5 @@ preview. Intended-credential access, live queue comparisons, rate-limit behavior
 custom enforcement coverage, full hosted workflow execution and Pages delivery
 remain later validation/publication gates. Public scope and any dependency PR
 allowlist need an explicit pilot review. Human DCO certification and contribution
-ownership follow the [AI policy](../AI-POLICY.md) before publication. This pilot
+ownership follow the [OSAC AI policy](https://github.com/osac-project/osac/blob/main/docs/AI-POLICY.md) before publication. This pilot
 adds no work-tracker integration, messaging content or scheduler.

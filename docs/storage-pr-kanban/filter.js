@@ -63,10 +63,7 @@
     count: lane.querySelector(".count"),
     empty: lane.querySelector(".empty"),
   }));
-  const unknownAuthors = entries.filter(({card}) => card.dataset.authorStatus !== "known").length;
-  const unknownRequests = entries.filter(({card}) => card.dataset.reviewStatus === "unavailable").length;
-  const partialRequests = entries.filter(({card}) => card.dataset.reviewStatus === "partial").length;
-  const cardCount = (count) => `${count} card${count === 1 ? "" : "s"}`;
+  const coverage = document.getElementById("filter-coverage");
 
   function update() {
     const selected = user.querySelector("input:checked").value.toLowerCase();
@@ -91,21 +88,12 @@
     document.getElementById("filter-summary").textContent =
       `Showing ${visible} of ${entries.length} observed PRs · ${selection}.`;
 
-    const messages = [];
-    if (board.dataset.collectionIncomplete === "true") {
-      messages.push("Collection is incomplete; additional PRs and user choices may be missing.");
-    }
-    if ((!selected || selectedMode.value !== "review") && unknownAuthors) {
-      messages.push(`Author unavailable on ${cardCount(unknownAuthors)}; author matches and user choices may be missing.`);
-    }
-    if ((!selected || selectedMode.value !== "authored") && (unknownRequests || partialRequests)) {
-      const gaps = [];
-      if (unknownRequests) gaps.push(`unavailable on ${cardCount(unknownRequests)}`);
-      if (partialRequests) gaps.push(`incomplete on ${cardCount(partialRequests)}`);
-      messages.push(`Review requests ${gaps.join("; ")}. Further direct-request matches and user choices may be missing. Known matches remain included; known empty lists are complete.`);
-    }
-    const coverage = document.getElementById("filter-coverage");
-    coverage.textContent = messages.join(" ");
+    const messages = [
+      coverage.dataset.collection,
+      (!selected || selectedMode.value !== "review") && coverage.dataset.authors,
+      (!selected || selectedMode.value !== "authored") && coverage.dataset.reviews,
+    ].filter(Boolean);
+    coverage.textContent = messages.length ? messages.join(". ") + "." : "";
     coverage.hidden = messages.length === 0;
     const empty = document.getElementById("filter-empty");
     empty.textContent = selected

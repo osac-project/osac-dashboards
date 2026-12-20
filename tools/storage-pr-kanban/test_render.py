@@ -129,6 +129,19 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(cards["example-storage/controller#710"]["data-review-status"], "unavailable")
         self.assertEqual(cards["example-storage/controller#705"]["data-review-status"], "known")
 
+    def test_one_warning_reports_real_gaps_without_javascript(self):
+        self.snapshot["availability"] = "partial"
+        self.snapshot["open_pull_requests"] = {"status": "unavailable", "count": None}
+        merged = next(card for card in self.snapshot["cards"] if card["lane"] == "merged")
+        merged["review_requests"].update(status="unavailable", value=None, observed_at=None)
+        page = self.render()
+        warnings = [attrs for _, attrs in Document(page).elements if attrs.get("id") == "filter-coverage"]
+        self.assertEqual(len(warnings), 1)
+        self.assertNotIn("hidden", warnings[0])
+        self.assertIn("PR collection incomplete. Authors unavailable on 1 card. Pending reviews unavailable on 1 open card, incomplete on 1 open card.", page)
+        self.assertIn('data-review-status="not_applicable"', page)
+        self.assertIn("Not applicable to merged PRs.", page)
+
     def test_older_snapshot_without_author_renders_as_unavailable(self):
         del self.snapshot["cards"][0]["author"]
         attrs = next(attrs for tag, attrs in Document(self.render()).elements if tag == "article")

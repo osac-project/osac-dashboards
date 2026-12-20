@@ -64,9 +64,11 @@ def assemble_site(site_root, snapshot, *, allow_fixture=False, for_publication=F
     return target
 
 
-def build_live_site(site_root, scope, since, until, *, client=None,
+def build_live_site(site_root, scope, since, until, *, client=None, report=None,
                     clock=lambda: datetime.now(timezone.utc)):
-    snapshot = collect_snapshot(client if client is not None else GitHubClient(), scope, since, until, clock=clock)
+    if client is None:
+        client = GitHubClient(final_checks=len(scope["repos"]))
+    snapshot = collect_snapshot(client, scope, since, until, clock=clock, report=report)
     return assemble_site(site_root, snapshot, for_publication=True)
 
 
@@ -86,7 +88,8 @@ def main(argv=None):
         if args.live:
             if not args.since or not args.until or args.allow_fixture:
                 raise ValueError("Live assembly requires an explicit window and no fixture acknowledgment")
-            target = build_live_site(args.site_root, load_scope(args.scope, include_prs=args.include_pr), args.since, args.until)
+            target = build_live_site(args.site_root, load_scope(args.scope, include_prs=args.include_pr),
+                                     args.since, args.until, report=print)
         else:
             if (not args.allow_fixture or os.environ.get("GITHUB_WORKFLOW") == "Publish site"
                     or args.since or args.until or args.include_pr or args.scope != DEFAULT_SCOPE):

@@ -14,6 +14,39 @@ FAKE_GH_TOKEN = "fake-placeholder-value"
 
 
 class GitHubClientTest(unittest.TestCase):
+    def test_time_and_quota_are_reserved_for_all_final_probes(self):
+        elapsed = 0
+        with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
+            client = GitHubClient(final_checks=4)
+            client.public_remaining = 4
+            elapsed = 75
+            repos = [f"repos/example-storage/repo-{n}" for n in range(1, 5)]
+
+            def response(endpoint, *, timeout, observe_public_quota):
+                nonlocal elapsed
+                self.assertTrue(observe_public_quota)
+                self.assertEqual(timeout, 5)
+                elapsed += timeout
+                if endpoint == repos[0]:
+                    raise GitHubUnavailable(failure="timeout")
+                return {"private": False}
+
+            with patch.object(client, "_http_get", side_effect=response) as get:
+                with self.assertRaises(GitHubUnavailable) as ordinary:
+                    client.graphql("query { viewer { login } }", {})
+                self.assertEqual(ordinary.exception.failure, "budget")
+                with self.assertRaises(GitHubUnavailable) as anonymous:
+                    client.get(repos[0] + "/pulls/701/requested_reviewers", public=True)
+                self.assertEqual(anonymous.exception.failure, "public_quota")
+                with self.assertRaises(GitHubUnavailable) as failed_probe:
+                    client.get(repos[0], public=True, final_check=True)
+                self.assertEqual(failed_probe.exception.failure, "timeout")
+                for repo in repos[1:]:
+                    self.assertEqual(client.get(repo, public=True, final_check=True), {"private": False})
+                self.assertEqual([call.args[0] for call in get.call_args_list], repos)
+                self.assertEqual(elapsed, 95)
+                self.assertEqual(client.public_remaining, 0)
+
     def test_anonymous_quota_reserves_the_final_public_read(self):
         client = GitHubClient()
         first = io.BytesIO(b'{"private": false}')
