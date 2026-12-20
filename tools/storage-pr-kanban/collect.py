@@ -149,7 +149,10 @@ def collect_snapshot(client, scope, since, until, *, clock=lambda: datetime.now(
             proof = {"public_repository": public, "pr_at": pr_at}
             owner, name = repo.split("/")
             proof["graphql"], proof["graphql_at"] = attempt(lambda: client.graphql(QUERY, {"owner": owner, "name": name, "number": number}), clock)
-            proof["requests"], proof["requests_at"] = attempt(lambda: client.get(f"{prefix}/pulls/{number}/requested_reviewers"), clock)
+            if pr.get("state") == "open":
+                proof["requests"], proof["requests_at"] = attempt(lambda: client.get(f"{prefix}/pulls/{number}/requested_reviewers", public=True), clock)
+            else:
+                proof["requests"], proof["requests_at"] = {"users": [], "teams": []}, pr_at
             proof["public_reviews"], proof["reviews_at"] = attempt(lambda: client.paginate(f"{prefix}/pulls/{number}/reviews"), clock)
             files, proof["owners_at"] = attempt(lambda: collect_files(client, f"{prefix}/pulls/{number}", pr), clock)
             proof["files"], proof["files_revision"] = files if files is not None else (None, None)

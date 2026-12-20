@@ -140,19 +140,20 @@ Use an explicit reviewed `--scope PATH` with nonempty `repos` and
 its repository must already be in that explicit scope. The public visibility
 gate still applies. An empty or invalid scope never silently widens collection.
 
-Repository visibility probes (initial and final `GET /repos/<owner>/<repo>`) are
-strictly anonymous and never use credentials. Once a repository is proven public,
-REST reads (PR lists, PR details, changed paths, pending reviewers, reviews,
-policy, and base CODEOWNERS) and GraphQL queries use `GH_TOKEN` (`GITHUB_TOKEN`
-in GitHub Actions, falling back to `gh api` when no env token is set) so
-collection stays within the authenticated rate limit instead of exhausting the
-60 req/hr anonymous cap. GraphQL identities are withheld unless corroborated by
-REST requests. Negative privacy evidence still withholds a team when the GraphQL
-connection is truncated. The repository is re-checked anonymously before export;
-if the final check cannot prove public visibility, that repository is omitted.
-Allowlisted PR URLs are emitted only after a successful PR projection. No roster
-endpoint is called. Nonempty review-team representations remain unavailable
-because their public association is not established.
+Repository visibility probes (initial and final `GET /repos/<owner>/<repo>`) and
+open-PR `requested_reviewers` reads are strictly anonymous and never use
+credentials, ensuring exported team requests are anonymously corroborated while
+staying well within the 60 req/hr anonymous budget. Once a repository is proven
+public, PR lists, PR details, changed paths, reviews, policy, base CODEOWNERS,
+and GraphQL queries use `GH_TOKEN` (`GITHUB_TOKEN` in GitHub Actions, falling
+back to `gh api` when no env token is set). GraphQL identities are withheld
+unless corroborated by REST requests. Negative privacy evidence still withholds
+a team when the GraphQL connection is truncated. The repository is re-checked
+anonymously before export; if the final check cannot prove public visibility,
+that repository is omitted. Allowlisted PR URLs are emitted only after a
+successful PR projection. No roster endpoint is called. Nonempty review-team
+representations remain unavailable because their public association is not
+established.
 
 Reads have per-request timeouts, a 90-second request budget and bounded
 pagination. Within each repository, selected primary PR reads precede optional

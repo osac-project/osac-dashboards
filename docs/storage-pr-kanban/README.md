@@ -159,15 +159,16 @@ publishing credential's GraphQL access has not been live-qualified.
 
 ## Public projection and remaining gates
 
-The allowlist schema rejects extra fields and nonpublic visibility. Only the
-repository visibility probes before reads and again before export are
-anonymous. Primary PR metadata, changed paths, policy, requested reviewers and
-base CODEOWNERS use `GH_TOKEN` or `GITHUB_TOKEN` when set (falling back to the
-authenticated `gh` CLI otherwise); inaccessible allowlisted PRs are omitted
-from public scope links. Team requests are exported only when REST positively
-reports `privacy: "closed"` (GitHub's visible org-team privacy value) and
-GraphQL does not mark the team `SECRET`; secret or unproven team entries are
-withheld even when GraphQL origin evidence is truncated. Bodies may be read for existing
+The allowlist schema rejects extra fields and nonpublic visibility. Repository
+visibility probes (before reads and before export) and open-PR
+`requested_reviewers` reads are anonymous so every exported team request is
+directly corroborated without credentials. Primary PR metadata, changed paths,
+policy, reviews and base CODEOWNERS use `GH_TOKEN` or `GITHUB_TOKEN` when set
+(falling back to the authenticated `gh` CLI otherwise); inaccessible allowlisted
+PRs are omitted from public scope links. Team requests are exported only when
+anonymous REST positively reports `privacy: "closed"` and GraphQL does not mark
+the team `SECRET`; secret or unproven team entries are withheld even when
+GraphQL origin evidence is truncated. Bodies may be read for existing
 effective-author filtering but are never emitted. Raw responses, credentials,
 private metadata, assignees, team
 rosters and internal groupings are not output fields. Policy and owner fields

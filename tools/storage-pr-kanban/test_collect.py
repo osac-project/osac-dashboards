@@ -178,7 +178,8 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(result["availability"], "known")
         anonymous = [ep for ep, auth in requests if not auth]
         authenticated = [ep for ep, auth in requests if auth]
-        self.assertEqual(anonymous, [f"repos/{REPO}", f"repos/{REPO}"])
+        self.assertEqual(anonymous.count(f"repos/{REPO}"), 2)
+        self.assertTrue(all(ep == f"repos/{REPO}" or ep.endswith("/requested_reviewers") for ep in anonymous))
         self.assertTrue(authenticated)
         first_optional = next(i for i, (ep, _) in enumerate(requests) if ep.endswith("/requested_reviewers"))
         self.assertLess(next(i for i, (ep, _) in enumerate(requests) if ep == f"repos/{REPO}/pulls/715"), first_optional)
@@ -292,8 +293,11 @@ class CollectionTest(unittest.TestCase):
         rest_calls = [(endpoint, public) for endpoint, public in self.client.calls if endpoint != "graphql"]
         self.assertTrue(rest_calls)
         repo_probes = [(ep, pub) for ep, pub in rest_calls if ep == f"repos/{REPO}"]
-        other_reads = [(ep, pub) for ep, pub in rest_calls if ep != f"repos/{REPO}"]
+        request_reads = [(ep, pub) for ep, pub in rest_calls if ep.endswith("/requested_reviewers")]
+        other_reads = [(ep, pub) for ep, pub in rest_calls if ep != f"repos/{REPO}" and not ep.endswith("/requested_reviewers")]
         self.assertEqual(repo_probes, [(f"repos/{REPO}", True), (f"repos/{REPO}", True)])
+        self.assertTrue(request_reads)
+        self.assertTrue(all(pub is True for _, pub in request_reads))
         self.assertTrue(other_reads)
         self.assertTrue(all(pub is False for _, pub in other_reads))
         original_get = self.client.get
