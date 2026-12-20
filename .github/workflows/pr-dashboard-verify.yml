@@ -6,9 +6,12 @@ on:
       - "docs/pr-dashboard/**"
       - "docs/storage-pr-kanban/**"
       - "presentations/**"
+      - "tools/common.sh"
       - "tools/generate-site-index.py"
+      - "tools/my-dashboard.sh"
       - "tools/pr-notify/**"
       - "tools/storage-pr-kanban/**"
+      - "tools/test/**"
       - "tools/test_generate_site_index.py"
       - "tools/test_pr_dashboard.js"
       - ".github/workflows/pr-dashboard-verify.yml"
@@ -19,9 +22,12 @@ on:
       - "docs/pr-dashboard/**"
       - "docs/storage-pr-kanban/**"
       - "presentations/**"
+      - "tools/common.sh"
       - "tools/generate-site-index.py"
+      - "tools/my-dashboard.sh"
       - "tools/pr-notify/**"
       - "tools/storage-pr-kanban/**"
+      - "tools/test/**"
       - "tools/test_generate_site_index.py"
       - "tools/test_pr_dashboard.js"
       - ".github/workflows/pr-dashboard-verify.yml"
@@ -100,3 +106,6 @@ jobs:
 
       - name: Test dashboard link safety
         run: node tools/test_pr_dashboard.js
+
+      - name: Test personal CLI dashboard
+        run: bash tools/test/my-dashboard-smoke.sh

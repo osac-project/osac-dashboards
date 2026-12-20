@@ -21,12 +21,18 @@ Marp slide decks live under `presentations/` and are rendered and published to
 https://osac-project.github.io/osac-dashboards/presentations/ alongside the
 dashboards.
 
+## Personal CLI dashboard
+
+Run `bash tools/my-dashboard.sh [github-user]` for a terminal summary of sprint
+Jira tasks, open/recently merged PRs, and pending review requests.
+
 ## Local verification
 
 ```bash
 python3 -m unittest discover -s tools/pr-notify -p 'test_*.py'
 python3 tools/test_generate_site_index.py
 node tools/test_pr_dashboard.js
+bash tools/test/my-dashboard-smoke.sh
 npm ci --prefix presentations
 presentations/node_modules/.bin/marp --html --allow-local-files \
   --theme-set presentations/themes/redhat.css \
