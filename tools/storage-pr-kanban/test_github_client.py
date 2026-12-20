@@ -10,6 +10,8 @@ from urllib.error import HTTPError, URLError
 
 from github_client import GitHubClient, GitHubUnavailable
 
+FAKE_GH_TOKEN = "fake-placeholder-value"
+
 
 class GitHubClientTest(unittest.TestCase):
     def test_anonymous_quota_reserves_the_final_public_read(self):
@@ -92,7 +94,7 @@ class GitHubClientTest(unittest.TestCase):
         client = GitHubClient()
         client.opener = Mock()
         client.opener.open.return_value = io.BytesIO(b'{"private": false}')
-        with patch.dict("os.environ", {"GH_TOKEN": "ghs_secret_token", "GITHUB_TOKEN": "ghs_secret_token"}, clear=False):
+        with patch.dict("os.environ", {"GH_TOKEN": FAKE_GH_TOKEN, "GITHUB_TOKEN": FAKE_GH_TOKEN}, clear=False):
             with patch("github_client.subprocess.run") as run:
                 self.assertEqual(client.get("repos/example-storage/controller", public=True), {"private": False})
         run.assert_not_called()
@@ -104,23 +106,23 @@ class GitHubClientTest(unittest.TestCase):
         client = GitHubClient()
         client.opener = Mock()
         client.opener.open.return_value = io.BytesIO(b'[{"number": 1}]')
-        with patch.dict("os.environ", {"GH_TOKEN": "ghs_test_token"}, clear=True):
+        with patch.dict("os.environ", {"GH_TOKEN": FAKE_GH_TOKEN}, clear=True):
             with patch("github_client.subprocess.run") as run:
                 data = client.get("repos/example-storage/controller/pulls?state=open")
         self.assertEqual(data, [{"number": 1}])
         run.assert_not_called()
         request = client.opener.open.call_args.args[0]
-        self.assertEqual(request.headers["Authorization"], "Bearer ghs_test_token")
+        self.assertEqual(request.headers["Authorization"], f"Bearer {FAKE_GH_TOKEN}")
         self.assertEqual(client.public_remaining, 60)
 
         error = HTTPError("https://api.github.com/repos/example-storage/controller/contents/CODEOWNERS",
-                          404, "Not Found ghs_test_token", {}, None)
+                          404, f"Not Found {FAKE_GH_TOKEN}", {}, None)
         client.opener.open.side_effect = error
-        with patch.dict("os.environ", {"GH_TOKEN": "ghs_test_token"}, clear=True):
+        with patch.dict("os.environ", {"GH_TOKEN": FAKE_GH_TOKEN}, clear=True):
             with self.assertRaises(GitHubUnavailable) as raised:
                 client.get("repos/example-storage/controller/contents/CODEOWNERS")
         self.assertEqual(raised.exception.status, 404)
-        self.assertNotIn("ghs_test_token", str(raised.exception))
+        self.assertNotIn(FAKE_GH_TOKEN, str(raised.exception))
         self.assertTrue(error.fp.closed)
 
     def test_cli_fallback_preserves_http_status_without_leaking_raw_output(self):

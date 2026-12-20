@@ -19,6 +19,8 @@ from github_client import GitHubClient, GitHubUnavailable
 from projection import validate_snapshot
 from test_support import AT, BASE, HEAD, REPO, graph, pull
 
+FAKE_GH_TOKEN = "fake-placeholder-value"
+
 NOW = datetime(2026, 12, 17, 14, tzinfo=timezone.utc)
 SINCE = datetime(2026, 12, 10, 14, tzinfo=timezone.utc)
 
@@ -172,7 +174,7 @@ class CollectionTest(unittest.TestCase):
             response.headers = {"X-RateLimit-Remaining": "58" if not auth else "999"}
             return response
 
-        with patch.dict("os.environ", {"GH_TOKEN": "ghs_test"}, clear=True), \
+        with patch.dict("os.environ", {"GH_TOKEN": FAKE_GH_TOKEN}, clear=True), \
                 patch.object(self.client.opener, "open", side_effect=respond), \
                 patch.object(self.client, "graphql", side_effect=backend.graphql):
             result = self.snapshot()
