@@ -283,8 +283,13 @@ def collect_snapshot(client, scope, since, until, *, clock=lambda: datetime.now(
     if since > until:
         raise ValueError("Merge window start must precede its end")
     reads = [RepositoryRead(repo) for repo in scope["repos"]]
-    visible = [(read, check_visibility(client, read, clock)) for read in reads]
-    if isinstance(getattr(client, "final_checks", None), int):
+    visible = []
+    for read in reads:
+        public = check_visibility(client, read, clock)
+        if public is None and type(getattr(client, "final_checks", None)) is int:
+            client.final_checks = max(0, client.final_checks - 1)
+        visible.append((read, public))
+    if type(getattr(client, "final_checks", None)) is int:
         client.final_checks = min(client.final_checks, sum(public is not None for _, public in visible))
     for read, public in visible:
         if public is not None:

@@ -569,14 +569,14 @@ class CollectionTest(unittest.TestCase):
         elapsed = 0
         with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
             client = GitHubClient(final_checks=len(REPOS))
-            client.public_remaining = 8
+            client.public_remaining = 7
 
             def respond(endpoint, *, timeout, token=None, observe_public_quota=False):
                 parts = urlsplit(endpoint)
                 repo = "/".join(parts.path.split("/")[1:3])
                 if parts.path == f"repos/{repo}":
                     if repo == REPOS[0]:
-                        return {"full_name": repo, "private": True, "visibility": "private"}
+                        raise GitHubUnavailable(404)
                     return {"full_name": repo, "private": False, "visibility": "public"}
                 return []
 
@@ -585,6 +585,7 @@ class CollectionTest(unittest.TestCase):
                 result = collect_snapshot(client, scope, SINCE, NOW, clock=lambda: NOW)
         self.assertEqual(result["scope"]["repositories"], REPOS[1:])
         self.assertEqual(client.final_checks, 0)
+        self.assertEqual(client.public_remaining, 0)
 
     def test_malformed_list_and_detail_inputs_record_phase_failures(self):
         list_cases = [
