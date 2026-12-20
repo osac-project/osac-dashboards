@@ -5,9 +5,13 @@ on:
     paths:
       - "docs/pr-dashboard/**"
       - "docs/storage-pr-kanban/**"
+      - "presentations/**"
+      - "tools/common.sh"
       - "tools/generate-site-index.py"
+      - "tools/my-dashboard.sh"
       - "tools/pr-notify/**"
       - "tools/storage-pr-kanban/**"
+      - "tools/test/**"
       - "tools/test_generate_site_index.py"
       - "tools/test_pr_dashboard.js"
       - ".github/workflows/pr-dashboard-verify.yml"
@@ -17,9 +21,13 @@ on:
     paths:
       - "docs/pr-dashboard/**"
       - "docs/storage-pr-kanban/**"
+      - "presentations/**"
+      - "tools/common.sh"
       - "tools/generate-site-index.py"
+      - "tools/my-dashboard.sh"
       - "tools/pr-notify/**"
       - "tools/storage-pr-kanban/**"
+      - "tools/test/**"
       - "tools/test_generate_site_index.py"
       - "tools/test_pr_dashboard.js"
       - ".github/workflows/pr-dashboard-verify.yml"
@@ -45,6 +53,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: presentations/package-lock.json
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -62,9 +72,20 @@ jobs:
       - name: Test Storage kanban collection and publication boundary
         run: python3 -m unittest discover -s tools/storage-pr-kanban -p 'test_*.py'
 
+      - name: Install presentation dependencies
+        run: npm ci --prefix presentations
+
+      - name: Render presentations
+        run: |
+          presentations/node_modules/.bin/marp --html --allow-local-files \
+            --theme-set presentations/themes/redhat.css \
+            --input-dir presentations/ \
+            --output "$RUNNER_TEMP/presentations"
+
       - name: Validate publication inputs
         run: |
-          python3 tools/generate-site-index.py "$RUNNER_TEMP/index.html"
+          python3 tools/generate-site-index.py presentations "$RUNNER_TEMP/index.html" \
+            --presentations-index "$RUNNER_TEMP/presentations/index.html"
           (
             cd tools/pr-notify
             python3 generate_manifest.py --output "$RUNNER_TEMP/dashboards.json"
@@ -86,3 +107,6 @@ jobs:
 
       - name: Test dashboard link safety
         run: node tools/test_pr_dashboard.js
+
+      - name: Test personal CLI dashboard
+        run: bash tools/test/my-dashboard-smoke.sh

@@ -8,6 +8,7 @@ on:
     paths:
       - "docs/pr-dashboard/**"
       - "docs/storage-pr-kanban/**"
+      - "presentations/**"
       - "tools/generate-site-index.py"
       - "tools/pr-notify/**"
       - "tools/storage-pr-kanban/**"
@@ -39,6 +40,12 @@ jobs:
         with:
           python-version: "3.13"
 
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: presentations/package-lock.json
+
       - name: Generate all dashboards
         working-directory: tools/pr-notify
         env:
@@ -58,13 +65,37 @@ jobs:
             fi
           done
 
+      - name: Install presentation dependencies
+        run: npm ci --prefix presentations
+
+      - name: Build presentations
+        run: |
+          presentations/node_modules/.bin/marp --html --allow-local-files \
+            --theme-set presentations/themes/redhat.css \
+            --input-dir presentations/ \
+            --output presentations/
+
       - name: Generate site index
-        run: python3 tools/generate-site-index.py index.html
+        run: |
+          mkdir -p _site/presentations
+          python3 tools/generate-site-index.py presentations _site/index.html \
+            --presentations-index _site/presentations/index.html
 
       - name: Assemble site
         run: |
-          mkdir -p _site
-          cp index.html _site/
+          mkdir -p _site/presentations
+          shopt -s nullglob
+          presentation_htmls=(presentations/*.html)
+          shopt -u nullglob
+          if [ ${#presentation_htmls[@]} -gt 0 ]; then
+            cp "${presentation_htmls[@]}" _site/presentations/
+          fi
+          if [ -d presentations/assets ]; then
+            cp -R presentations/assets _site/presentations/
+          fi
+          if [ -d presentations/themes ]; then
+            cp -R presentations/themes _site/presentations/
+          fi
           for dashboard_dir in docs/*/; do
             # The pilot route is written only by its validated live assembler.
             [ "$(basename "$dashboard_dir")" != "storage-pr-kanban" ] || continue
