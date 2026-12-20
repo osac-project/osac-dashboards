@@ -33,7 +33,11 @@ class GenerateSiteIndexTests(unittest.TestCase):
             presentations_dir = tmp / "presentations"
             presentations_dir.mkdir()
             (presentations_dir / "valid.md").write_text(
-                "---\nmarp: true # slides\ntitle: 'A & B'\ndescription: >-\n  Use <care>\n  always\n---\n",
+                "﻿---\nmarp: true # slides\ntitle: 'A & B'\ndescription: >-\n  Use <care>\n  always\n---\n",
+                encoding="utf-8",
+            )
+            (presentations_dir / "release#1.md").write_text(
+                "---\nmarp: true\ntitle: Release 1\ndescription: Encoded slug\n---\n",
                 encoding="utf-8",
             )
             (presentations_dir / "ignored.md").write_text(
@@ -57,6 +61,7 @@ class GenerateSiteIndexTests(unittest.TestCase):
             self.assertIn('fetch("dashboards.json")', content)
             self.assertIn('id="tools-cards"', content)
             self.assertIn('href="presentations/valid.html"', content)
+            self.assertIn('href="presentations/release%231.html"', content)
             self.assertIn("A &amp; B", content)
             self.assertIn("Use &lt;care&gt; always", content)
             self.assertNotIn("presentations/ignored.html", content)
@@ -66,7 +71,25 @@ class GenerateSiteIndexTests(unittest.TestCase):
             self.assertIn("<title>OSAC Presentations</title>", sub_content)
             self.assertIn('href="../"', sub_content)
             self.assertIn('href="valid.html"', sub_content)
+            self.assertIn('href="release%231.html"', sub_content)
             self.assertIn("Use &lt;care&gt; always", sub_content)
+
+    def test_rejects_reserved_index_presentation_basename(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            presentations_dir = tmp / "presentations"
+            presentations_dir.mkdir()
+            (presentations_dir / "index.md").write_text(
+                "---\nmarp: true\ntitle: Colliding\ndescription: Collides with landing page\n---\n",
+                encoding="utf-8",
+            )
+            output_path = tmp / "index.html"
+
+            result = self.run_generator(presentations_dir, output_path)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("reserved basename 'index'", result.stderr)
+            self.assertFalse(output_path.exists())
 
     def test_rejects_marp_presentations_without_required_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -19,7 +19,7 @@ EOF
 cat > "$test_dir/jira" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1 $2" != 'issue list' ]; then exit 1; fi
-echo '[{"key":"OSAC-1234","fields":{"summary":"Dashboard test task","status":{"name":"In Progress"},"priority":{"name":"High"},"issueType":{"name":"Task"}}},{"key":"OSAC-1235","fields":{"summary":"Missing priority summary","status":{"name":"To Do"},"priority":null,"issueType":{"name":"Task"}}}]'
+echo '[{"key":"OSAC-1234","fields":{"summary":"Dashboard test task","status":{"name":"In Progress"},"priority":{"name":"High"},"issuetype":{"name":"Task"}}},{"key":"OSAC-1235","fields":{"summary":"Missing priority summary","status":{"name":"To Do"},"priority":null,"issuetype":{"name":"Task"}}}]'
 EOF
 
 cat > "$test_dir/curl" <<'EOF'

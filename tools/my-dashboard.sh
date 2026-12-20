@@ -220,7 +220,7 @@ if $HAS_JIRA; then
                 summary: (.fields.summary//""),
                 status: (.fields.status.name//""),
                 priority: (.fields.priority.name//""),
-                issuetype: (.fields.issueType.name//"")
+                issuetype: (.fields.issuetype.name//"")
             }]
         else [] end')
 

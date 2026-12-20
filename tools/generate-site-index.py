@@ -7,6 +7,7 @@ import html
 import os
 import re
 import sys
+from urllib.parse import quote
 
 PAGE_STYLES = """\
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -112,7 +113,7 @@ def _parse_scalar(raw: str) -> str:
 
 def parse_frontmatter(path: str) -> dict[str, str]:
     """Extract key-value pairs from a YAML frontmatter block (``---`` delimited)."""
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         text = f.read()
     if not re.match(r"^---[ \t]*(?:\r?\n|$)", text):
         return {}
@@ -172,7 +173,7 @@ def card_html(href: str, title: str, description: str) -> str:
 
 def build_index_html(presentations: list[tuple[str, str, str]]) -> str:
     cards_markup = "".join(
-        f"\n{card_html(f'presentations/{slug}.html', title, desc)}"
+        f"\n{card_html(f'presentations/{quote(slug, safe="")}.html', title, desc)}"
         for slug, title, desc in presentations
     )
     return f"""\
@@ -238,7 +239,7 @@ def build_index_html(presentations: list[tuple[str, str, str]]) -> str:
 
 def build_presentations_index_html(presentations: list[tuple[str, str, str]]) -> str:
     cards_markup = "".join(
-        f"\n{card_html(f'{slug}.html', title, desc)}"
+        f"\n{card_html(f'{quote(slug, safe="")}.html', title, desc)}"
         for slug, title, desc in presentations
     )
     return f"""\
@@ -289,6 +290,12 @@ def main() -> int:
         if fm.get("marp") != "true":
             continue
         slug = os.path.splitext(os.path.basename(md))[0]
+        if slug.lower() == "index":
+            print(
+                f"error: {md} uses reserved basename 'index' (collides with presentations/index.html)",
+                file=sys.stderr,
+            )
+            return 1
         missing = [k for k in ("title", "description") if not fm.get(k)]
         if missing:
             print(
