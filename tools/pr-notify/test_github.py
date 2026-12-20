@@ -31,6 +31,7 @@ def _make_graphql_pr_node(**overrides) -> dict:
             "nodes": [
                 {
                     "commit": {
+                        "oid": "abc123",
                         "committedDate": "2026-04-20T10:00:00Z",
                         "statusCheckRollup": None,
                     }
@@ -117,66 +118,146 @@ class TestFetchFailures(unittest.TestCase):
 
     @patch("github._run_graphql_query")
     def test_check_context_pagination_fails(self, mock_query):
-        mock_query.return_value = {
-            "data": {
-                "repo_0": {
-                    "nameWithOwner": "osac-project/osac",
-                    "pullRequests": {
-                        "totalCount": 1,
-                        "pageInfo": {"hasNextPage": False},
-                        "nodes": [
-                            {
-                                "title": "More checks",
-                                "body": "",
-                                "commits": {
-                                    "nodes": [
-                                        {
-                                            "commit": {
-                                                "statusCheckRollup": {
-                                                    "contexts": {
-                                                        "pageInfo": {"hasNextPage": True},
-                                                        "nodes": [],
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    ]
-                                },
-                            }
-                        ],
-                    },
+        overflow_commits = {
+            "nodes": [
+                {
+                    "commit": {
+                        "oid": "abc123",
+                        "committedDate": "2026-04-20T10:00:00Z",
+                        "statusCheckRollup": {
+                            "state": "SUCCESS",
+                            "contexts": {
+                                "pageInfo": {"hasNextPage": True},
+                                "nodes": [],
+                            },
+                        },
+                    }
                 }
-            }
+            ]
         }
+        mock_query.side_effect = [
+            {
+                "data": {
+                    "repo_0": {
+                        "nameWithOwner": "osac-project/osac",
+                        "pullRequests": {
+                            "totalCount": 1,
+                            "pageInfo": {"hasNextPage": False},
+                            "nodes": [
+                                _make_graphql_pr_node(
+                                    number=1, title="More checks", commits=overflow_commits
+                                )
+                            ],
+                        },
+                    }
+                }
+            },
+            {
+                "data": {
+                    "repository": {
+                        "pr_1": {"commits": overflow_commits},
+                    }
+                }
+            },
+        ]
 
-        with self.assertRaises(GitHubFetchError):
+        with self.assertRaisesRegex(GitHubFetchError, "another contexts page but no cursor"):
             _fetch_repo_prs("osac-project/osac")
 
     @patch("github._run_graphql_query")
     def test_review_history_pagination_fails(self, mock_query):
-        mock_query.return_value = {
-            "data": {
-                "repo_0": {
-                    "nameWithOwner": "osac-project/osac",
-                    "pullRequests": {
-                        "totalCount": 1,
-                        "pageInfo": {"hasNextPage": False},
-                        "nodes": [
-                            {
-                                "title": "More reviews",
-                                "body": "",
-                                "reviews": {
-                                    "pageInfo": {"hasPreviousPage": True},
-                                    "nodes": [],
-                                },
-                            }
-                        ],
-                    },
-                }
-            }
+        overflow_reviews = {
+            "pageInfo": {"hasPreviousPage": True},
+            "nodes": [],
         }
+        mock_query.side_effect = [
+            {
+                "data": {
+                    "repo_0": {
+                        "nameWithOwner": "osac-project/osac",
+                        "pullRequests": {
+                            "totalCount": 1,
+                            "pageInfo": {"hasNextPage": False},
+                            "nodes": [
+                                _make_graphql_pr_node(
+                                    number=1, title="More reviews", reviews=overflow_reviews
+                                )
+                            ],
+                        },
+                    }
+                }
+            },
+            {
+                "data": {
+                    "repository": {
+                        "pr_1": {"reviews": overflow_reviews},
+                    }
+                }
+            },
+        ]
 
-        with self.assertRaises(GitHubFetchError):
+        with self.assertRaisesRegex(GitHubFetchError, "another reviews page but no cursor"):
+            _fetch_repo_prs("osac-project/osac")
+
+    @patch("github._run_graphql_query")
+    def test_check_context_hydration_rejects_commit_oid_change(self, mock_query):
+        initial_commits = {
+            "nodes": [
+                {
+                    "commit": {
+                        "oid": "old-sha",
+                        "committedDate": "2026-04-20T10:00:00Z",
+                        "statusCheckRollup": {
+                            "state": "SUCCESS",
+                            "contexts": {
+                                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                                "nodes": [],
+                            },
+                        },
+                    }
+                }
+            ]
+        }
+        newer_commits = {
+            "nodes": [
+                {
+                    "commit": {
+                        "oid": "new-sha",
+                        "statusCheckRollup": {
+                            "contexts": {
+                                "pageInfo": {"hasNextPage": False},
+                                "nodes": [],
+                            },
+                        },
+                    }
+                }
+            ]
+        }
+        mock_query.side_effect = [
+            {
+                "data": {
+                    "repo_0": {
+                        "nameWithOwner": "osac-project/osac",
+                        "pullRequests": {
+                            "totalCount": 1,
+                            "pageInfo": {"hasNextPage": False},
+                            "nodes": [
+                                _make_graphql_pr_node(number=1, commits=initial_commits)
+                            ],
+                        },
+                    }
+                }
+            },
+            {
+                "data": {
+                    "repository": {
+                        "pr_1": {"commits": newer_commits},
+                    }
+                }
+            },
+        ]
+
+        with self.assertRaisesRegex(GitHubFetchError, "head commit changed"):
             _fetch_repo_prs("osac-project/osac")
 
     @patch("github._run_graphql_query")
@@ -276,6 +357,12 @@ class TestParseBodyField(unittest.TestCase):
         """When the GraphQL node has no body field, PRData.body defaults to ''."""
         node = _make_graphql_pr_node()
         del node["body"]
+        results = _parse_pr_nodes("osac-project/osac", [node])
+        self.assertEqual(results[0].body, "")
+
+    def test_body_defaults_to_empty_when_null(self):
+        """When the GraphQL node has body=None, PRData.body defaults to ''."""
+        node = _make_graphql_pr_node(body=None)
         results = _parse_pr_nodes("osac-project/osac", [node])
         self.assertEqual(results[0].body, "")
 

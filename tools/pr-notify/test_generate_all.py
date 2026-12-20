@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from generate import build_dashboard_data
-from generate_all import main
+from generate_all import main, output_path
 from models import ClassifiedPR, Config, PRData, PRStatus
 
 
@@ -35,6 +35,7 @@ class TestGenerateAll(unittest.TestCase):
     def test_fetches_shared_repositories_once_and_writes_each_dashboard(self, mock_fetch):
         mock_fetch.return_value = [
             _pr("alice"),
+            _pr("bob", repo="osac-project/osac"),
             _pr("bob", repo="osac-project/osac-ui"),
         ]
 
@@ -93,9 +94,45 @@ class TestGenerateAll(unittest.TestCase):
 
             self.assertEqual(general["title"], "General")
             self.assertEqual([repo["name"] for repo in general["repos"]], ["osac-project/osac"])
+            self.assertEqual(
+                [pr["author"] for pr in general["repos"][0]["prs"]],
+                ["alice", "bob"],
+            )
             self.assertEqual(filtered["title"], "Filtered")
-            self.assertEqual(len(filtered["repos"][0]["prs"]), 1)
+            self.assertEqual(
+                [pr["author"] for pr in filtered["repos"][0]["prs"]],
+                ["alice"],
+            )
             self.assertEqual([repo["name"] for repo in other["repos"]], ["osac-project/osac-ui"])
+
+    def test_output_path_rejects_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "root"
+            outside = Path(tmpdir) / "outside"
+            root.mkdir()
+            outside.mkdir()
+            (root / "docs").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "escapes output root"):
+                output_path(root, "docs/general/data.json")
+
+    @patch("generate_all.fetch_open_prs")
+    def test_duplicate_dashboard_destinations_fail_before_fetch(self, mock_fetch):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_dir = Path(tmpdir) / "configs"
+            output_root = Path(tmpdir) / "output"
+            config_dir.mkdir()
+            for name in ("config.a.toml", "config.b.toml"):
+                (config_dir / name).write_text("repos = ['osac-project/osac']\n")
+            args = [
+                "generate_all.py",
+                "--config-glob",
+                str(config_dir / "config.*.toml"),
+                "--output-root",
+                str(output_root),
+            ]
+            with patch.object(sys, "argv", args):
+                self.assertEqual(main(), 1)
+            mock_fetch.assert_not_called()
 
 
 class TestBotAttributionFiltering(unittest.TestCase):

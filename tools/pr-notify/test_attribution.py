@@ -101,6 +101,10 @@ class TestResolveEffectiveAuthor(unittest.TestCase):
         result = resolve_effective_author("redhat-chai-bot", body)
         self.assertEqual(result, "redhat-chai-bot")
 
+    def test_none_body_returns_bot_author(self):
+        """A null PR body must not raise and returns the bot author unchanged."""
+        self.assertEqual(resolve_effective_author("redhat-chai-bot", None), "redhat-chai-bot")
+
 
 if __name__ == "__main__":
     unittest.main()

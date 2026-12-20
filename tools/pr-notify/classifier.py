@@ -72,6 +72,9 @@ def _latest_review_per_author(reviews: list[dict]) -> dict[str, dict]:
         if not author or author.lower() in _BOT_AUTHORS:
             continue
 
+        if review.get("state") == "COMMENTED":
+            continue
+
         submitted = review.get("submitted_at", "")
         if not submitted:
             continue

@@ -44,9 +44,25 @@ const context = {
 };
 
 vm.runInNewContext(
-  `${script}\nglobalThis.checkRunRows = checkRunRows; globalThis.renderRepo = renderRepo;`,
+  `${script}\nglobalThis.checkRunRows = checkRunRows; globalThis.renderRepo = renderRepo; globalThis.renderCards = renderCards; globalThis.badge = badge;`,
   context,
 );
+
+const cardsHtml = context.renderCards({
+  needs_review: 1,
+  ci_failing: 0,
+  conflicts: 0,
+  stale: 0,
+  approved: 0,
+  draft: 0,
+});
+assert.match(cardsHtml, /<button type="button" class="card" aria-pressed="false"/);
+assert.doesNotMatch(cardsHtml, /<div class="card"/);
+
+const reReviewBadge = context.badge("needs_re_review");
+assert.match(reReviewBadge, /data-status="needs_re_review"/);
+assert.match(reReviewBadge, /needs re-review/);
+assert.match(script, /:scope > tbody > tr/);
 
 const unsafeCheckRows = context.checkRunRows([
   { name: "Unsafe check", conclusion: "SUCCESS", details_url: "javascript:alert(1)" },

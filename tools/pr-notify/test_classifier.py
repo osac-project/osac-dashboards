@@ -285,6 +285,32 @@ class TestClassifier(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result["bob"]["state"], "APPROVED")
 
+    def test_commented_review_does_not_clear_changes_requested(self):
+        """A subsequent COMMENTED review must not clear CHANGES_REQUESTED."""
+        pr = _make_pr(
+            reviews=[
+                _make_review("bob", "CHANGES_REQUESTED", "2026-04-20T10:00:00Z"),
+                _make_review("bob", "COMMENTED", "2026-04-21T10:00:00Z"),
+                _make_review("carol", "APPROVED", "2026-04-21T11:00:00Z"),
+            ],
+            last_commit_date="2026-04-19T08:00:00Z",
+        )
+        result = classify_prs([pr])
+        self.assertEqual(result[0].status, PRStatus.CHANGES_REQUESTED)
+        self.assertEqual(result[0].reviewer_name, "bob")
+
+    def test_commented_review_does_not_clear_approval(self):
+        """A subsequent COMMENTED review must not clear APPROVED."""
+        pr = _make_pr(
+            reviews=[
+                _make_review("bob", "APPROVED", "2026-04-20T10:00:00Z"),
+                _make_review("bob", "COMMENTED", "2026-04-21T10:00:00Z"),
+            ],
+            last_commit_date="2026-04-19T08:00:00Z",
+        )
+        result = classify_prs([pr])
+        self.assertEqual(result[0].status, PRStatus.APPROVED)
+
 
 if __name__ == "__main__":
     unittest.main()

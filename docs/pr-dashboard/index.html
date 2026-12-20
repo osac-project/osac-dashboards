@@ -12,7 +12,8 @@ header{margin-bottom:24px}
 header h1{font-size:1.5rem;color:#151515}
 header .updated{color:#6a6e73;font-size:.85rem}
 .cards{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:32px}
-.card{background:#fff;border-radius:8px;padding:16px 20px;min-width:120px;flex:1;box-shadow:0 1px 3px rgba(0,0,0,.1);cursor:pointer;transition:opacity .15s}
+.card{background:#fff;border:none;border-radius:8px;padding:16px 20px;min-width:120px;flex:1;box-shadow:0 1px 3px rgba(0,0,0,.1);cursor:pointer;transition:opacity .15s;font:inherit;color:inherit;text-align:left}
+.card:focus-visible{outline:2px solid #06c;outline-offset:2px}
 .card.active{opacity:1;box-shadow:0 2px 8px rgba(0,0,0,.2)}
 .card.dimmed{opacity:.4}
 .card-num{font-size:1.8rem;font-weight:700}
@@ -107,7 +108,7 @@ function externalLink(url, label) {
 function badge(status) {
   const color = STATUS_COLORS[status] || "#6a6e73";
   const label = STATUS_LABELS[status] || status;
-  return '<span class="badge" style="background:' + color + '">' + esc(label) + "</span>";
+  return '<span class="badge" data-status="' + esc(status) + '" style="background:' + color + '">' + esc(label) + "</span>";
 }
 
 function checkRunRows(checks) {
@@ -131,8 +132,8 @@ function renderCards(summary) {
     ["Draft", summary.draft, "#6a6e73", "draft"]
   ];
   return '<div class="cards">' + cards.map(function(c) {
-    return '<div class="card" data-filter="' + c[3] + '" style="border-top:4px solid ' + c[2] + '">' +
-      '<div class="card-num">' + c[1] + '</div><div class="card-label">' + esc(c[0]) + "</div></div>";
+    return '<button type="button" class="card" aria-pressed="false" data-filter="' + c[3] + '" style="border-top:4px solid ' + c[2] + '">' +
+      '<div class="card-num">' + c[1] + '</div><div class="card-label">' + esc(c[0]) + "</div></button>";
   }).join("\n") + "</div>";
 }
 
@@ -145,26 +146,38 @@ function setupCardFilters() {
 
       if (activeFilter === card) {
         activeFilter = null;
-        document.querySelectorAll(".card[data-filter]").forEach(function(c) { c.classList.remove("active", "dimmed"); });
-        document.querySelectorAll(".pr-table tbody tr").forEach(function(r) { r.style.display = ""; });
+        document.querySelectorAll(".card[data-filter]").forEach(function(c) {
+          c.classList.remove("active", "dimmed");
+          c.setAttribute("aria-pressed", "false");
+        });
+        document.querySelectorAll(".pr-table").forEach(function(table) {
+          if (!table.querySelector(":scope > tbody > tr .badge")) return;
+          table.querySelectorAll(":scope > tbody > tr").forEach(function(r) { r.style.display = ""; });
+        });
         document.querySelectorAll("section").forEach(function(s) { s.style.display = ""; });
         return;
       }
 
       activeFilter = card;
       document.querySelectorAll(".card[data-filter]").forEach(function(c) {
-        c.classList.toggle("active", c === card);
-        c.classList.toggle("dimmed", c !== card);
+        var isActive = c === card;
+        c.classList.toggle("active", isActive);
+        c.classList.toggle("dimmed", !isActive);
+        c.setAttribute("aria-pressed", isActive ? "true" : "false");
       });
 
       document.querySelectorAll(".pr-table").forEach(function(table) {
-        var rows = table.querySelectorAll("tbody tr");
+        if (!table.querySelector(":scope > tbody > tr .badge")) return;
+        var rows = table.querySelectorAll(":scope > tbody > tr");
         var visibleCount = 0;
         rows.forEach(function(row) {
-          var badge = row.querySelector(".badge");
-          if (!badge) { row.style.display = "none"; return; }
-          var status = badge.textContent.trim().toLowerCase().replace(/ /g, "_");
-          var statusKey = Object.keys(STATUS_LABELS).find(function(k) { return STATUS_LABELS[k] === badge.textContent.trim().toLowerCase(); }) || status;
+          var badgeEl = row.querySelector(".badge");
+          if (!badgeEl) { row.style.display = "none"; return; }
+          var labelText = badgeEl.textContent.trim().toLowerCase();
+          var fallbackKey = labelText.replace(/[\s-]+/g, "_");
+          var statusKey = badgeEl.getAttribute("data-status")
+            || Object.keys(STATUS_LABELS).find(function(k) { return STATUS_LABELS[k] === labelText; })
+            || fallbackKey;
           var REVIEWABLE = ["needs_review", "needs_re_review", "changes_requested"];
           var show = false;
           if (isStale) {

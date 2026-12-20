@@ -59,6 +59,7 @@ def _build_graphql_query(repos: list[str], after: str | None = None) -> str:
           commits(last: 1) {{
             nodes {{
               commit {{
+                oid
                 committedDate
                 statusCheckRollup {{
                   state
@@ -135,6 +136,7 @@ def _context_connection_fields(page_args: str) -> str:
       commits(last: 1) {{
         nodes {{
           commit {{
+            oid
             statusCheckRollup {{
               {_connection_fields("contexts", page_args)}
             }}
@@ -210,6 +212,14 @@ def _build_connection_page_query(repo: str, requests: list[dict]) -> str:
     {''.join(aliases)}
   }}
 }}"""
+
+
+def _extract_commit_oid(pr: dict) -> str | None:
+    """Return the latest commit OID on a pull request node, if present."""
+    commits = pr.get("commits", {}).get("nodes", [])
+    if not commits:
+        return None
+    return commits[0].get("commit", {}).get("oid")
 
 
 def _extract_connection(pr: dict, connection: str) -> dict:
@@ -299,6 +309,15 @@ def _fetch_connection_pages(repo: str, states: dict[tuple[int, str], dict]) -> N
                     raise GitHubFetchError(
                         f"No data returned for pull request {repo}#{request['number']}"
                     )
+                state = states[(request["number"], request["connection"])]
+                expected_oid = state.get("expected_oid")
+                if request["connection"] == "contexts" and expected_oid is not None:
+                    actual_oid = _extract_commit_oid(pull_request)
+                    if actual_oid != expected_oid:
+                        raise GitHubFetchError(
+                            f"Pull request {repo}#{request['number']} head commit changed "
+                            "while paginating check contexts"
+                        )
                 page = _extract_connection(pull_request, request["connection"])
                 page_info = page.get("pageInfo", {})
                 direction = (
@@ -312,7 +331,6 @@ def _fetch_connection_pages(repo: str, states: dict[tuple[int, str], dict]) -> N
                         f"Pull request {repo}#{request['number']} response omitted "
                         f"{request['connection']} pagination metadata"
                     )
-                state = states[(request["number"], request["connection"])]
                 state["pages"].append(page.get("nodes", []))
                 state["page_info"] = page_info
 
@@ -371,7 +389,15 @@ def _hydrate_overflowing_connections(repo: str, pr_nodes: list[dict]) -> None:
 
         states = {}
         for number, details in details_by_number.items():
+            expected_oid = _extract_commit_oid(pr_by_number[number])
             for connection in batch_connections[number]:
+                if connection == "contexts" and expected_oid is not None:
+                    actual_oid = _extract_commit_oid(details)
+                    if actual_oid != expected_oid:
+                        raise GitHubFetchError(
+                            f"Pull request {repo}#{number} head commit changed "
+                            "while hydrating check contexts"
+                        )
                 initial = (
                     _extract_connection(details, "contexts")
                     if connection == "contexts"
@@ -381,9 +407,12 @@ def _hydrate_overflowing_connections(repo: str, pr_nodes: list[dict]) -> None:
                     raise GitHubFetchError(
                         f"Pull request #{number} response omitted {connection} data"
                     )
-                states[(number, connection)] = _new_connection_state(
+                state = _new_connection_state(
                     repo, number, connection, initial
                 )
+                if connection == "contexts" and expected_oid is not None:
+                    state["expected_oid"] = expected_oid
+                states[(number, connection)] = state
 
         _fetch_connection_pages(repo, states)
         for (number, connection), state in states.items():
@@ -487,7 +516,7 @@ def _parse_pr_nodes(repo_name: str, pr_nodes: list[dict]) -> list[PRData]:
             PRData(
                 title=pr.get("title", ""),
                 url=pr.get("url", ""),
-                body=pr.get("body", ""),
+                body=pr.get("body") or "",
                 author=author_obj.get("login", "ghost"),
                 repo=repo_name,
                 created_at=pr.get("createdAt", ""),

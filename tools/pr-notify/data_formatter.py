@@ -26,10 +26,10 @@ def format_dashboard_data(
     Returns:
         Dict with keys: title, generated_at, summary, repos, ci_health.
     """
-    configured_repos = set(repos)
+    configured_repos = {repo.lower() for repo in repos}
     classified_prs = [
         classified_pr for classified_pr in classified_prs
-        if classified_pr.pr.repo in configured_repos
+        if classified_pr.pr.repo.lower() in configured_repos
     ]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

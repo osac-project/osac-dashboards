@@ -19,7 +19,7 @@ _ATTRIBUTION_RE = re.compile(
 )
 
 
-def resolve_effective_author(author: str, body: str) -> str:
+def resolve_effective_author(author: str, body: str | None) -> str:
     """Return the human requester if *author* is a known bot, else *author*.
 
     Args:
@@ -30,7 +30,7 @@ def resolve_effective_author(author: str, body: str) -> str:
         The attributed human login when a match is found; otherwise
         the original *author* unchanged.
     """
-    if author.lower() not in _BOT_AUTHORS:
+    if author.lower() not in _BOT_AUTHORS or not body:
         return author
     match = _ATTRIBUTION_RE.search(body)
     if match:

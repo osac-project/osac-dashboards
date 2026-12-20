@@ -166,6 +166,16 @@ class TestDashboardData(unittest.TestCase):
         self.assertTrue(data["generated_at"].endswith("Z"))
         datetime.fromisoformat(data["generated_at"].replace("Z", "+00:00"))
 
+    def test_repo_filter_is_case_insensitive(self):
+        prs = [
+            _make_classified(repo="osac-project/osac"),
+            _make_classified(repo="osac-project/other"),
+        ]
+        data = format_dashboard_data(prs, ["OSAC-Project/OSAC"])
+        self.assertEqual(len(data["repos"]), 1)
+        self.assertEqual(data["repos"][0]["name"], "osac-project/osac")
+        self.assertEqual(len(data["repos"][0]["prs"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
