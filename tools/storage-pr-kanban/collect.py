@@ -205,6 +205,7 @@ def primary_detail(client, read, number, scope, since, until):
         return None
     ref, sha, title = base.get("ref"), head.get("sha"), pr.get("title")
     if (not isinstance(ref, str) or not re.fullmatch(r"[^\s\x00-\x1f]{1,250}", ref)
+            or ".." in ref.split("/")
             or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
             or not isinstance(title, str) or len(title) > 2000
             or not github_timestamp(pr.get("updated_at"))):
@@ -283,6 +284,8 @@ def collect_snapshot(client, scope, since, until, *, clock=lambda: datetime.now(
         raise ValueError("Merge window start must precede its end")
     reads = [RepositoryRead(repo) for repo in scope["repos"]]
     visible = [(read, check_visibility(client, read, clock)) for read in reads]
+    if isinstance(getattr(client, "final_checks", None), int):
+        client.final_checks = min(client.final_checks, sum(public is not None for _, public in visible))
     for read, public in visible:
         if public is not None:
             collect_lists(client, read, scope, since, until, clock)

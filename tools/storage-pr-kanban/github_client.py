@@ -49,7 +49,7 @@ class NoRedirect(HTTPRedirectHandler):
 class GitHubClient:
     """Only GitHub.com API endpoints; never return API errors or raw diagnostics."""
 
-    def __init__(self, timeout=15, max_pages=40, budget_seconds=95, *, final_checks=1):
+    def __init__(self, timeout=15, max_pages=40, budget_seconds=180, *, final_checks=1):
         self.timeout = timeout
         self.final_timeout = min(timeout, 5)
         self.final_checks = final_checks
@@ -60,11 +60,16 @@ class GitHubClient:
 
     def _remaining(self, *, final_check=False):
         # Each final probe gets its own time and quota slot.
-        reserved = (self.final_checks - int(final_check)) * self.final_timeout
+        if final_check:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0 or self.final_checks <= 0:
+                raise GitHubUnavailable(failure="budget")
+            return min(self.final_timeout, remaining / self.final_checks)
+        reserved = self.final_checks * self.final_timeout
         remaining = self.deadline - time.monotonic() - reserved
         if remaining <= 0:
             raise GitHubUnavailable(failure="budget")
-        return min(self.final_timeout if final_check else self.timeout, remaining)
+        return min(self.timeout, remaining)
 
     def _observe_quota(self, response):
         headers = getattr(response, "headers", None)

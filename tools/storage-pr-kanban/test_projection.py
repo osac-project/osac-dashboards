@@ -409,6 +409,31 @@ class ProjectionTest(unittest.TestCase):
         self.assertNotIn("assignees", serialized)
         self.assertNotIn("body", serialized)
 
+    def test_merged_requests_and_malformed_bounds_fail_closed(self):
+        merged_card = self.project(
+            pull(state="closed", merged_at=AT, labels=None),
+            evidence(requests={"users": [{"login": "reviewer"}], "teams": []}, requests_at=AT),
+        )
+        self.assertEqual(merged_card["lane"], "merged")
+        self.assertEqual(merged_card["hold"], False)
+        self.assertEqual(merged_card["review_requests"]["status"], "unavailable")
+        self.assertIsNone(merged_card["review_requests"]["value"])
+        self.assertIsNone(merged_card["review_requests"]["observed_at"])
+
+        malformed_labels = self.project(pull(labels=[None, {"name": 123}, {"name": "hold"}]))
+        self.assertTrue(malformed_labels["hold"])
+
+        overlong_classic = self.project(proof=evidence(
+            classic={"required_status_checks": {"contexts": ["x" * 2001]}}, classic_at=AT))
+        self.assertEqual(overlong_classic["policy"]["classic"]["status"], "unavailable")
+
+        for files in ([{"filename": "", "status": "modified"}],
+                      [{"filename": "driver/main.py", "status": "modified"},
+                       {"filename": "driver/main.py", "status": "modified"}]):
+            with self.subTest(files=files):
+                card = self.project(pull(changed_files=len(files)), evidence(files=files))
+                self.assertEqual(card["owner_groups"]["status"], "unavailable")
+
 
 if __name__ == "__main__":
     unittest.main()

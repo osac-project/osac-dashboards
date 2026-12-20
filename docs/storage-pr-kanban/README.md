@@ -133,8 +133,8 @@ The anonymous
 [classic protection endpoint](https://api.github.com/repos/osac-project/osac/branches/main/protection)
 returned 401, so classic protection remains unknown.
 
-Complementary public evidence exists in [CI.md](../../.github/CI.md), the
-[base E2E workflow](../../.github/workflows/e2e-pr.yml), and its pinned
+Complementary public evidence exists in [CI.md](https://github.com/osac-project/osac/blob/main/.github/CI.md), the
+[base E2E workflow](https://github.com/osac-project/osac/blob/main/.github/workflows/e2e-pr.yml), and its pinned
 `osac-ci` implementation at `17b6c4caeaecc8fb3dbd93e592bebc4bc17438e1`:
 [approval evaluation](https://github.com/osac-project/osac-ci/blob/17b6c4caeaecc8fb3dbd93e592bebc4bc17438e1/src/osac_ci/rules/approval.py),
 [planner](https://github.com/osac-project/osac-ci/blob/17b6c4caeaecc8fb3dbd93e592bebc4bc17438e1/src/osac_ci/planner.py), and

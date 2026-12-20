@@ -100,7 +100,7 @@ class CollectionTest(unittest.TestCase):
             repository = {"full_name": repo, "private": False, "visibility": "public"}
             pr = pull(base={"ref": "main", "sha": BASE, "repo": repository})
             calls.append((endpoint, public, final_check))
-            if elapsed >= 75 and not final_check:
+            if elapsed >= 160 and not final_check:
                 raise GitHubUnavailable()
             if path == f"repos/{repo}":
                 return repository
@@ -115,7 +115,7 @@ class CollectionTest(unittest.TestCase):
         def graphql(query, variables):
             nonlocal elapsed
             calls.append(("graphql", False, False))
-            elapsed = 75
+            elapsed = 160
             raise GitHubUnavailable()
 
         with (patch.object(self.client, "get", side_effect=request),
@@ -172,8 +172,11 @@ class CollectionTest(unittest.TestCase):
                 elif parts.path.endswith("/requested_reviewers"):
                     self.assertTrue(observe_public_quota)
                     duration, data = 1.5, {"users": [], "teams": []}
-                else:
+                elif parts.path.rsplit("/", 1)[1].isdigit():
                     duration, data = 1.5, row(int(parts.path.rsplit("/", 1)[1]))
+                else:
+                    elapsed += timeout
+                    raise GitHubUnavailable(failure="timeout")
 
                 elapsed += min(duration, timeout)
                 if duration > timeout:
@@ -182,7 +185,8 @@ class CollectionTest(unittest.TestCase):
 
             def optional_query(cmd, *, timeout, **kwargs):
                 nonlocal elapsed, enrichment_started
-                enrichment_started = elapsed
+                if enrichment_started is None:
+                    enrichment_started = elapsed
                 elapsed += timeout
                 raise subprocess.TimeoutExpired(cmd, timeout)
 
@@ -200,7 +204,7 @@ class CollectionTest(unittest.TestCase):
 
         # 4 initial probes, 8 list reads, 24 details, then 16 pending reviewer reads.
         self.assertEqual(replay({"budget_seconds": 90}), (13, None, 90))
-        self.assertEqual(replay({}), (16, 74, 95))
+        self.assertEqual(replay({}), (16, 74, 180))
 
     def test_scope_filters_authors_and_fetches_recent_merges_distinctly(self):
         self.client.open.append(pull(702, user={"login": "outside-author"}))
@@ -247,6 +251,7 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(data["scope"]["included_prs"], [])
         self.assertNotIn("/pull/712", str(data))
         self.assertEqual(data["open_pull_requests"]["status"], "unavailable")
+        self.assertEqual(data["recent_merges"]["status"], "unavailable")
 
     def test_public_allowlist_fetches_dependency_missing_from_lists(self):
         original_get = self.client.get
@@ -558,6 +563,76 @@ class CollectionTest(unittest.TestCase):
         self.assertIn("open=invalid_response:1 merged=ok", logs[0])
         self.assertNotIn("999", logs[0])
         self.assertNotIn("UNMATCHED_PRIMARY_MARKER", logs[0])
+
+    def test_initial_visibility_failure_releases_final_probe_reserve(self):
+        scope = {"repos": REPOS, "authors": {"fixture-contributor"}, "included": set()}
+        elapsed = 0
+        with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
+            client = GitHubClient(final_checks=len(REPOS))
+            client.public_remaining = 8
+
+            def respond(endpoint, *, timeout, token=None, observe_public_quota=False):
+                parts = urlsplit(endpoint)
+                repo = "/".join(parts.path.split("/")[1:3])
+                if parts.path == f"repos/{repo}":
+                    if repo == REPOS[0]:
+                        return {"full_name": repo, "private": True, "visibility": "private"}
+                    return {"full_name": repo, "private": False, "visibility": "public"}
+                return []
+
+            with (patch.dict("os.environ", {"GH_TOKEN": FAKE_GH_TOKEN}, clear=True),
+                  patch.object(client, "_http_get", side_effect=respond)):
+                result = collect_snapshot(client, scope, SINCE, NOW, clock=lambda: NOW)
+        self.assertEqual(result["scope"]["repositories"], REPOS[1:])
+        self.assertEqual(client.final_checks, 0)
+
+    def test_malformed_list_and_detail_inputs_record_phase_failures(self):
+        list_cases = [
+            ("non_list", {"not": "a list"}, "open=invalid_response:1"),
+            ("bad_row_state", [pull(701, state="closed")], "open=invalid_response:1"),
+            ("bad_merged_open", [pull(701, state="open", merged_at=AT)], "open=invalid_response:1"),
+            ("bad_user", [pull(701, user={"login": "bad login!"})], "open=scope_unverified:1"),
+            ("bad_body", [pull(701, body=123)], "open=scope_unverified:1"),
+        ]
+        for label, open_rows, expected_log in list_cases:
+            with self.subTest(list_case=label):
+                logs = []
+                paginate = self.client.paginate
+
+                def bad_paginate(endpoint, **kwargs):
+                    if "state=open" in endpoint:
+                        return open_rows
+                    return paginate(endpoint, **kwargs)
+
+                with patch.object(self.client, "paginate", side_effect=bad_paginate):
+                    result = collect_snapshot(self.client, load_scope(self.config), SINCE, NOW,
+                                              clock=lambda: NOW, report=logs.append)
+                self.assertEqual(result["open_pull_requests"], {"status": "unavailable", "count": None})
+                self.assertIn(expected_log, logs[0])
+
+        detail_cases = [
+            ("bad_ref", {"base": {"ref": "bad ref", "sha": BASE, "repo": {"full_name": REPO, "private": False}}}),
+            ("dotdot_ref", {"base": {"ref": "..", "sha": BASE, "repo": {"full_name": REPO, "private": False}}}),
+            ("bad_sha", {"head": {"sha": "not-a-sha"}}),
+            ("overlong_title", {"title": "x" * 2001}),
+            ("bad_updated_at", {"updated_at": "2026-02-30T00:00:00Z"}),
+        ]
+        for label, changes in detail_cases:
+            with self.subTest(detail_case=label):
+                logs = []
+                get = self.client.get
+
+                def bad_detail(endpoint, **kwargs):
+                    if endpoint.endswith("/pulls/701"):
+                        return pull(701, **changes)
+                    return get(endpoint, **kwargs)
+
+                with patch.object(self.client, "get", side_effect=bad_detail):
+                    result = collect_snapshot(self.client, load_scope(self.config), SINCE, NOW,
+                                              clock=lambda: NOW, report=logs.append)
+                self.assertEqual(result["cards"], [])
+                self.assertEqual(result["open_pull_requests"], {"status": "unavailable", "count": None})
+                self.assertIn("open=invalid_response:1", logs[0])
 
     def test_cli_writes_only_projection_and_sanitizes_failure(self):
         output = Path(self.tmp.name) / "snapshot.json"

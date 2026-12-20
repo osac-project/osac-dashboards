@@ -162,18 +162,19 @@ successful PR projection. No roster endpoint is called. Nonempty review-team
 representations remain unavailable because their public association is not
 established.
 
-Ordinary reads have up to 15 seconds per request, a shared 95-second
+Ordinary reads have up to 15 seconds per request, a shared 180-second
 collection budget and bounded pagination. The collector checks initial
 visibility, reads open and recent merge lists across the scope, and fetches
 the selected PR details. It
 attempts anonymous pending reviews for every open card before GraphQL, review
 history, changed paths, policies or CODEOWNERS. Each configured repository
 reserves one anonymous request and up to five seconds for its final probe.
-The four configured repositories reserve 20 seconds, leaving 75 seconds for
-ordinary reads and 25 seconds in the two-minute Pages step for local work
+The four configured repositories reserve 20 seconds, leaving 160 seconds for
+ordinary reads and 60 seconds in the four-minute Pages step for local work
 outside the request budget, including validation and writing the site files.
 The deterministic timing test uses four repositories with 16 open and eight
-merged PRs. It completes the primary and pending-review reads in 74 seconds.
+merged PRs. It completes the primary and pending-review reads in 74 seconds,
+leaving 86 seconds of ordinary-read headroom for enrichment.
 These are simulated timings. REST uses a socket timeout, and actual latency,
 credential permissions and anonymous quota vary independently.
 The anonymous request allowance starts at 60 and is lowered by

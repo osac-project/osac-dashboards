@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
-from github_client import GitHubClient, GitHubUnavailable
+from github_client import GitHubClient, GitHubUnavailable, github_timestamp
 
 FAKE_GH_TOKEN = "fake-placeholder-value"
 
@@ -19,7 +19,7 @@ class GitHubClientTest(unittest.TestCase):
         with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
             client = GitHubClient(final_checks=4)
             client.public_remaining = 4
-            elapsed = 75
+            elapsed = 160
             repos = [f"repos/example-storage/repo-{n}" for n in range(1, 5)]
 
             def response(endpoint, *, timeout, observe_public_quota):
@@ -44,8 +44,80 @@ class GitHubClientTest(unittest.TestCase):
                 for repo in repos[1:]:
                     self.assertEqual(client.get(repo, public=True, final_check=True), {"private": False})
                 self.assertEqual([call.args[0] for call in get.call_args_list], repos)
-                self.assertEqual(elapsed, 95)
+                self.assertEqual(elapsed, 180)
                 self.assertEqual(client.public_remaining, 0)
+
+    def test_final_probes_share_remaining_time_when_ordinary_reads_overrun_reserve(self):
+        elapsed = 0
+        with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
+            client = GitHubClient(final_checks=4)
+            elapsed = 168  # 12s left in 180s budget for 4 final probes (3s share each)
+            repos = [f"repos/example-storage/repo-{n}" for n in range(1, 5)]
+            timeouts = []
+
+            def response(_endpoint, *, timeout, observe_public_quota):
+                nonlocal elapsed
+                self.assertTrue(observe_public_quota)
+                timeouts.append(timeout)
+                elapsed += 3
+                return {"private": False, "visibility": "public"}
+
+            with patch.object(client, "_http_get", side_effect=response):
+                for repo in repos:
+                    self.assertEqual(client.get(repo, public=True, final_check=True),
+                                     {"private": False, "visibility": "public"})
+            self.assertEqual(timeouts, [3, 3, 3, 3])
+            self.assertEqual(elapsed, 180)
+
+    def test_exhausted_final_probe_budget_and_slots_fail_closed(self):
+        elapsed = 0
+        with patch("github_client.time.monotonic", side_effect=lambda: elapsed):
+            client = GitHubClient(final_checks=1)
+            with patch.object(client, "_http_get", return_value={"private": False, "visibility": "public"}) as get:
+                self.assertEqual(client.get("repos/example-storage/controller", public=True, final_check=True),
+                                 {"private": False, "visibility": "public"})
+                with self.assertRaises(GitHubUnavailable) as extra:
+                    client.get("repos/example-storage/controller", public=True, final_check=True)
+                self.assertEqual(extra.exception.failure, "budget")
+                self.assertEqual(get.call_count, 1)
+
+            expired = GitHubClient(final_checks=2)
+            elapsed = 180
+            with patch.object(expired, "_http_get") as get:
+                with self.assertRaises(GitHubUnavailable) as over_budget:
+                    expired.get("repos/example-storage/controller", public=True, final_check=True)
+                self.assertEqual(over_budget.exception.failure, "budget")
+                get.assert_not_called()
+
+    def test_http_and_transport_failure_classifications(self):
+        client = GitHubClient()
+        client.opener = Mock()
+        cases = [
+            (HTTPError("https://api.github.com/repos/example-storage/controller", 403,
+                       "Rate limited", {"X-RateLimit-Remaining": "0"}, None), "rate_limited"),
+            (HTTPError("https://api.github.com/repos/example-storage/controller", 403,
+                       "Forbidden", {}, None), "denied"),
+            (HTTPError("https://api.github.com/repos/example-storage/controller", 429,
+                       "Too Many Requests", {}, None), "rate_limited"),
+            (HTTPError("https://api.github.com/repos/example-storage/controller", 503,
+                       "Service Unavailable", {}, None), "server_error"),
+            (TimeoutError("timed out"), "timeout"),
+            (URLError(TimeoutError("timed out")), "timeout"),
+            (URLError("connection refused"), "transport"),
+        ]
+        for failure, expected in cases:
+            with self.subTest(expected=expected, exc=type(failure).__name__):
+                client.public_remaining = 60
+                client.opener.open.side_effect = failure
+                with self.assertRaises(GitHubUnavailable) as raised:
+                    client.get("repos/example-storage/controller", public=True)
+                self.assertEqual(raised.exception.failure, expected)
+
+    def test_github_timestamp_requires_valid_utc_z_format(self):
+        self.assertTrue(github_timestamp("2026-12-17T14:00:00Z"))
+        for bad in ("2026-02-30T00:00:00Z", "2026-12-17T14:00:00+00:00", "2026-12-17", None, 123):
+            with self.subTest(value=bad):
+                self.assertFalse(github_timestamp(bad))
 
     def test_anonymous_quota_reserves_the_final_public_read(self):
         client = GitHubClient()
