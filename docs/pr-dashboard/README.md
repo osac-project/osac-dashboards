@@ -1,13 +1,15 @@
 # PR dashboard
 
-This directory is the OSAC home for the static pull-request dashboard.
-The GitHub Pages workflow at `.github/workflows/pr-dashboard.yml` publishes
-this dashboard together with the presentation site.
+This directory holds the static pull-request dashboard template for
+`osac-project/osac-dashboards`. The GitHub Pages workflow at
+`.github/workflows/publish-site.yml` publishes all configured dashboards using
+this template.
 
-`tools/pr-notify/` generates `data.json` for this page and `dashboards.json`
-for the site index. The workflow obtains its GitHub credential from a
-repository secret; no credential belongs in this directory.
+`tools/pr-notify/` generates `data.json` for each configured dashboard and
+`dashboards.json` for the site index. The workflow uses the built-in
+`GITHUB_TOKEN` to read public repositories; no credentials belong in this
+directory.
 
 The dashboard template and its `.nojekyll` marker are source files. Generated
-dashboard data and presentation HTML are deployment artifacts and are not
-committed.
+`data.json` files and assembled site output are deployment artifacts and are
+not committed.

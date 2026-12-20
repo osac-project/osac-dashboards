@@ -54,8 +54,6 @@ jobs:
               cp "$template_dir/index.html" "$outdir/"
               cp "$template_dir/.nojekyll" "$outdir/" 2>/dev/null || true
             fi
-            echo "::group::$config -> $data_path"
-            echo "::endgroup::"
           done
 
       - name: Generate site index
@@ -67,7 +65,7 @@ jobs:
           cp index.html _site/
           for dashboard_dir in docs/*/; do
             [ -f "$dashboard_dir/data.json" ] || continue
-            cp -r "$dashboard_dir" "_site/$(basename "$dashboard_dir")"
+            cp -R "$dashboard_dir" "_site/$(basename "$dashboard_dir")"
           done
           (
             cd tools/pr-notify

@@ -57,10 +57,21 @@ jobs:
           python3 tools/generate-site-index.py "$RUNNER_TEMP/index.html"
           (
             cd tools/pr-notify
-            for config in config*.example.toml; do
-              python3 generate.py --config "$config" --output /dev/null --print-data-path >/dev/null
-            done
             python3 generate_manifest.py --output "$RUNNER_TEMP/dashboards.json"
+            python3 - "$RUNNER_TEMP/dashboards.json" <<'PY'
+          import glob, json, os, subprocess, sys
+          manifest = json.loads(open(sys.argv[1]).read())
+          manifest_slugs = {entry["slug"] for entry in manifest}
+          config_slugs = set()
+          for config in sorted(glob.glob("config*.example.toml")):
+              path = subprocess.check_output(
+                  [sys.executable, "generate.py", "--config", config, "--output", "/dev/null", "--print-data-path"],
+                  text=True,
+              ).strip()
+              config_slugs.add(os.path.basename(os.path.dirname(path)))
+          assert manifest_slugs == config_slugs, f"slug mismatch: {manifest_slugs} != {config_slugs}"
+          assert os.path.isfile("../../docs/pr-dashboard/index.html"), "missing dashboard template"
+          PY
           )
 
       - name: Test dashboard link safety
