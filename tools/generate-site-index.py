@@ -84,29 +84,79 @@ PAGE_STYLES = """\
     }"""
 
 
+_YAML_SIMPLE_ESCAPES = {
+    "0": "\0",
+    "a": "\a",
+    "b": "\b",
+    "t": "\t",
+    "\t": "\t",
+    "n": "\n",
+    "v": "\v",
+    "f": "\f",
+    "r": "\r",
+    "e": "\x1b",
+    " ": " ",
+    '"': '"',
+    "/": "/",
+    "\\": "\\",
+    "N": "\x85",
+    "_": "\xa0",
+    "L": " ",
+    "P": " ",
+}
+
+
+def _decode_double_quoted(value: str) -> str:
+    i = 1
+    out: list[str] = []
+    n = len(value)
+    while i < n:
+        ch = value[i]
+        if ch == '"':
+            return "".join(out)
+        if ch == "\\" and i + 1 < n:
+            esc = value[i + 1]
+            if esc in _YAML_SIMPLE_ESCAPES:
+                out.append(_YAML_SIMPLE_ESCAPES[esc])
+                i += 2
+                continue
+            hex_len = {"x": 2, "u": 4, "U": 8}.get(esc)
+            if hex_len and i + 2 + hex_len <= n:
+                hex_digits = value[i + 2 : i + 2 + hex_len]
+                if all(c in "0123456789abcdefABCDEF" for c in hex_digits):
+                    out.append(chr(int(hex_digits, 16)))
+                    i += 2 + hex_len
+                    continue
+            out.append(esc)
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _parse_scalar(raw: str) -> str:
     value = raw.strip()
     if not value:
         return ""
-    if value[0] in ('"', "'"):
-        quote = value[0]
+    if value[0] == '"':
+        return _decode_double_quoted(value)
+    if value[0] == "'":
         i = 1
         out: list[str] = []
         while i < len(value):
             ch = value[i]
-            if quote == "'" and ch == "'" and i + 1 < len(value) and value[i + 1] == "'":
+            if ch == "'" and i + 1 < len(value) and value[i + 1] == "'":
                 out.append("'")
                 i += 2
                 continue
-            if quote == '"' and ch == "\\" and i + 1 < len(value):
-                out.append(value[i + 1])
-                i += 2
-                continue
-            if ch == quote:
+            if ch == "'":
                 return "".join(out)
             out.append(ch)
             i += 1
-        return value[1:]
+        return "".join(out)
+    if value.startswith("#"):
+        return ""
     value = re.sub(r"\s+#.*$", "", value)
     return value.strip()
 

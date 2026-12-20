@@ -37,7 +37,7 @@ class GenerateSiteIndexTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (presentations_dir / "release#1.md").write_text(
-                "---\nmarp: true\ntitle: Release 1\ndescription: Encoded slug\n---\n",
+                '---\nmarp: true\ntitle: "Caf\\u00e9 #1"\ndescription: "# TODO"\n---\n',
                 encoding="utf-8",
             )
             (presentations_dir / "ignored.md").write_text(
@@ -62,6 +62,8 @@ class GenerateSiteIndexTests(unittest.TestCase):
             self.assertIn('id="tools-cards"', content)
             self.assertIn('href="presentations/valid.html"', content)
             self.assertIn('href="presentations/release%231.html"', content)
+            self.assertIn("Café #1", content)
+            self.assertIn("# TODO", content)
             self.assertIn("A &amp; B", content)
             self.assertIn("Use &lt;care&gt; always", content)
             self.assertNotIn("presentations/ignored.html", content)
@@ -93,21 +95,22 @@ class GenerateSiteIndexTests(unittest.TestCase):
                 self.assertFalse(output_path.exists())
 
     def test_rejects_marp_presentations_without_required_metadata(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = Path(tmpdir)
-            presentations_dir = tmp / "presentations"
-            presentations_dir.mkdir()
-            (presentations_dir / "incomplete.md").write_text(
-                "---\nmarp: true\ntitle: Incomplete\n---\n",
-                encoding="utf-8",
-            )
-            output_path = tmp / "index.html"
+        for body in (
+            "---\nmarp: true\ntitle: Incomplete\n---\n",
+            "---\nmarp: true\ntitle: Incomplete\ndescription: # TODO\n---\n",
+        ):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                presentations_dir = tmp / "presentations"
+                presentations_dir.mkdir()
+                (presentations_dir / "incomplete.md").write_text(body, encoding="utf-8")
+                output_path = tmp / "index.html"
 
-            result = self.run_generator(presentations_dir, output_path)
+                result = self.run_generator(presentations_dir, output_path)
 
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("incomplete.md is missing frontmatter: description", result.stderr)
-            self.assertFalse(output_path.exists())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("incomplete.md is missing frontmatter: description", result.stderr)
+                self.assertFalse(output_path.exists())
 
     def test_rejects_presentations_with_unclosed_frontmatter(self):
         with tempfile.TemporaryDirectory() as tmpdir:
