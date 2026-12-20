@@ -394,6 +394,10 @@ warn_if_pr_list_truncated() {
     shift
     local f count
     for f in "$@"; do
+        if [ -f "${f%.json}.truncated" ]; then
+            print_warn "${label}: reached ${PR_LIST_LIMIT}-PR fetch limit for a repository; results may be truncated."
+            return
+        fi
         count=$(jq 'if type == "array" then length else 0 end' "$f" 2>/dev/null || echo 0)
         if (( count >= PR_LIST_LIMIT )); then
             print_warn "${label}: reached ${PR_LIST_LIMIT}-PR fetch limit for a repository; results may be truncated."
@@ -422,10 +426,14 @@ for i in "${!GH_REPOS[@]}"; do
         || echo '[]'
     ) > "$TMP_DIR/my_prs/gh_$i.json" 2>/dev/null &
     (
-        gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state merged \
+        raw=$(gh pr list --repo "$repo" --author "$GH_AUTHOR_FILTER" --state merged \
             --search "merged:>$CUTOFF_24H" --limit "$PR_LIST_LIMIT" \
-            --json number,title,url,mergedAt,labels 2>/dev/null \
-        | jq --arg repo "$repo" --arg cutoff "$CUTOFF_24H" \
+            --json number,title,url,mergedAt,labels 2>/dev/null || echo '[]')
+        raw_count=$(printf '%s' "$raw" | jq 'if type == "array" then length else 0 end' 2>/dev/null || echo 0)
+        if (( raw_count >= PR_LIST_LIMIT )); then
+            touch "$TMP_DIR/my_merged/gh_$i.truncated"
+        fi
+        printf '%s' "$raw" | jq --arg repo "$repo" --arg cutoff "$CUTOFF_24H" \
             '[.[] | select(.mergedAt != null and .mergedAt > $cutoff) | {
                 number,
                 title,
@@ -563,9 +571,13 @@ mkdir -p "$TMP_DIR/reviews"
 for i in "${!GH_REPOS[@]}"; do
     repo="${GH_REPOS[$i]}"
     (
-        gh pr list --repo "$repo" --search "review-requested:$GH_REVIEW_FILTER" --limit "$PR_LIST_LIMIT" \
-            --json number,title,author,url,createdAt,labels 2>/dev/null \
-        | jq --arg repo "$repo" \
+        raw=$(gh pr list --repo "$repo" --search "review-requested:$GH_REVIEW_FILTER" --limit "$PR_LIST_LIMIT" \
+            --json number,title,author,url,createdAt,labels 2>/dev/null || echo '[]')
+        raw_count=$(printf '%s' "$raw" | jq 'if type == "array" then length else 0 end' 2>/dev/null || echo 0)
+        if (( raw_count >= PR_LIST_LIMIT )); then
+            touch "$TMP_DIR/reviews/gh_$i.truncated"
+        fi
+        printf '%s' "$raw" | jq --arg repo "$repo" \
             '[.[] |
                 select((.labels | map(.name) | any(. == "work-in-progress" or . == "on-hold" or . == "auto-label/work-in-progress" or . == "auto-label/on-hold")) | not) |
                 {
