@@ -5,7 +5,7 @@
 
 # OSAC Dashboards
 
-GitHub Pages dashboards for OSAC working groups, published at
+GitHub Pages dashboards and presentations for OSAC working groups, published at
 https://osac-project.github.io/osac-dashboards/.
 
 ## Dashboards
@@ -15,10 +15,21 @@ https://osac-project.github.io/osac-dashboards/.
 - **Connectivity & Fabric WG PR Dashboard:** https://osac-project.github.io/osac-dashboards/connectivity-pr-dashboard/
 - **Storage PR Kanban (pilot):** https://osac-project.github.io/osac-dashboards/storage-pr-kanban/
 
+## Presentations
+
+Marp slide decks live under `presentations/` and are rendered and published to
+https://osac-project.github.io/osac-dashboards/presentations/ alongside the
+dashboards.
+
 ## Local verification
 
 ```bash
 python3 -m unittest discover -s tools/pr-notify -p 'test_*.py'
 python3 tools/test_generate_site_index.py
 node tools/test_pr_dashboard.js
+npm ci --prefix presentations
+presentations/node_modules/.bin/marp --html --allow-local-files \
+  --theme-set presentations/themes/redhat.css \
+  --input-dir presentations/ \
+  --output presentations/
 ```
